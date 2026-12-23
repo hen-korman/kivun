@@ -32,10 +32,15 @@ def load(d, name):
     return json.load(open(os.path.join("raw", d, name + ".json"), encoding="utf-8"))["elements"]
 
 
+def tidy(n):
+    # One geresh / gershayim character everywhere, so "ג׳ורג׳" and "ג'ורג'" are the same street.
+    return re.sub(r"\s+", " ", n.replace("׳", "'").replace("״", '"').replace("`", "'")).strip()
+
+
 def heb_name(t):
     for k in ("name:he", "name"):
         if HEB.search(t.get(k, "")):
-            return t[k].strip()
+            return tidy(t[k])
     return None
 
 
@@ -54,7 +59,8 @@ def dir8(b):
 
 
 def norm(s):
-    s = re.sub(r"[\"'׳״`\-\.\(\)־–]", " ", s)
+    s = re.sub(r"[\"'׳״`\.\(\)]", "", s)
+    s = re.sub(r"[-־–]", " ", s)
     s = re.sub(r"^\s*(רחוב|רח|שדרות|שד)\s+", "", s)
     s = s.replace("יי", "י").replace("וו", "ו")
     return re.sub(r"\s+", " ", s).strip().lower()
@@ -148,7 +154,7 @@ for d in DISTRICTS:
             continue
         seen.add(w["id"])
         t = w["tags"]
-        name = heb_name(t) or t.get("name")
+        name = heb_name(t) or (tidy(t["name"]) if "name" in t else None)
         ref = (t.get("ref") or "").split(";")[0].strip()
         hw = 0
         if not name:
@@ -165,7 +171,7 @@ for d in DISTRICTS:
             coords.reverse()
             ow = "yes"
         oneway = 1 if ow in ("yes", "1", "true") or t["highway"] == "motorway" and ow != "no" else 0
-        alts = {t[k].strip() for k in ("name:en", "alt_name", "old_name", "short_name", "name") if k in t}
+        alts = {tidy(t[k]) for k in ("name:en", "alt_name", "old_name", "short_name", "name") if k in t}
         if ref and not hw and t["highway"] in REF_ROAD:
             alts.add(f"כביש {ref}")
         for c in chunks(coords):
