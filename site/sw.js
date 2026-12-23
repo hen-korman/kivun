@@ -3,9 +3,9 @@
 // - Street files and libraries: answer from the saved copy at once, refresh it in the background.
 // - Map tiles: saved as the user browses, so areas seen once work without signal.
 // Network requests use cache: "no-cache" so the browser revalidates instead of reusing GitHub Pages' 10-minute HTTP cache.
-const APP = "app-v4", TILES = "tiles-v2";
+const APP = "app-v5", TILES = "tiles-v2";
 const FILES = ["./", "data/index.json", "vendor/leaflet.min.js", "vendor/leaflet.min.css",
-  "manifest.webmanifest", "icon.svg", "icon-192.png"];
+  "manifest.webmanifest", "favicon.png", "icon-192.png", "apple-touch-icon.png"];
 
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(APP).then(c => c.addAll(FILES.map(f => new Request(f, { cache: "no-cache" })))).then(() => self.skipWaiting()));

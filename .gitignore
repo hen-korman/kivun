@@ -1,3 +1,4 @@
 data/raw/
 data/_*
 __pycache__/
+data/icons/*.png
