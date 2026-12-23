@@ -311,6 +311,7 @@ function addArrow(c, f, reverse, color) {
 }
 function drawArrows() {
   arrows.clearLayers();
+  if (!map._loaded) return;
   if (map.getZoom() < ARROW_ZOOM) return;
   const vb = map.getBounds();
   let n = 0;
@@ -618,9 +619,9 @@ $("help").onclick = () => { $("legend").style.display = "none"; welcome.classLis
 if (!store.get("welcomeSeen")) welcome.classList.add("open");
 
 /* ---------- start ---------- */
-applyTheme(document.documentElement.dataset.theme);
 const v = store.get("view");
 map.setView(v ? [v[0], v[1]] : [32.075, 34.8], v ? v[2] : 14);
+applyTheme(document.documentElement.dataset.theme);   // after setView: it redraws arrows, which needs a map position
 fetch("data/index.json").then(r => r.json()).then(idx => {
   IDX = idx;
   buildSearch();
