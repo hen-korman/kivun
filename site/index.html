@@ -83,6 +83,7 @@
   .arrow-icon { pointer-events: none; }
   .gps-dot { width: 18px; height: 18px; border-radius: 50%; background: #1e88ff; border: 3px solid #fff; box-shadow: 0 0 0 2px #1e88ff55, 0 1px 4px #0006; }
   .leaflet-control-attribution { font-size: 10px; }
+  .base-tiles { filter: saturate(.55) brightness(1.04); }
 </style>
 </head>
 <body>
@@ -172,11 +173,16 @@ const bboxBounds = b => L.latLngBounds([b[0], b[1]], [b[2], b[3]]);
 const renderer = L.canvas({ padding: 0.4, tolerance: 0 });
 const map = L.map("map", { zoomControl: false, minZoom: 9, maxZoom: 19, renderer });
 map.attributionControl.setPrefix(false);
-map.createPane("labels").style.zIndex = 450;
-map.getPane("labels").style.pointerEvents = "none";
-const TILE_ATTR = '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> © <a href="https://carto.com/attributions">CARTO</a>';
-L.tileLayer("https://{s}.basemaps.cartocdn.com/light_nolabels/{z}/{x}/{y}{r}.png", { subdomains: "abcd", maxZoom: 19, attribution: TILE_ATTR }).addTo(map);
-L.tileLayer("https://{s}.basemaps.cartocdn.com/light_only_labels/{z}/{x}/{y}{r}.png", { subdomains: "abcd", maxZoom: 19, pane: "labels" }).addTo(map);
+// Background map: OSM "humanitarian" style (Hebrew street names, muted colors, no API key).
+// If it fails repeatedly, fall back to Esri's street map (also keyless).
+const base = L.tileLayer("https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png", { subdomains: "abc", maxZoom: 19, maxNativeZoom: 19, className: "base-tiles",
+  attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> · <a href="https://www.hotosm.org/">HOT</a>' }).addTo(map);
+let tileErrors = 0;
+base.on("tileerror", () => {
+  if (++tileErrors !== 8 || !navigator.onLine) return;
+  base.setUrl("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}");
+  map.attributionControl.addAttribution("Tiles © Esri");
+});
 const highlight = L.layerGroup().addTo(map);
 const arrows = L.layerGroup().addTo(map);
 
