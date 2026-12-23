@@ -1,7 +1,7 @@
-// App files: network first (so updates arrive), cache as fallback for offline.
+// App and street files: answer from cache at once (works with weak signal) and refresh in the background.
 // Map tiles: cache first, kept as the user browses, so areas seen once work without signal.
-const APP = "app-v1", TILES = "tiles-v1";
-const FILES = ["./", "index.html", "streets.js", "vendor/leaflet.min.js", "vendor/leaflet.min.css",
+const APP = "app-v2", TILES = "tiles-v1";
+const FILES = ["./", "index.html", "data/index.json", "vendor/leaflet.min.js", "vendor/leaflet.min.css",
   "manifest.webmanifest", "icon.svg", "icon-192.png"];
 
 self.addEventListener("install", e => {
@@ -25,9 +25,11 @@ self.addEventListener("fetch", e => {
     return;
   }
   if (url.origin === location.origin) {
-    e.respondWith(fetch(e.request).then(res => {
-      if (res.ok) { const copy = res.clone(); caches.open(APP).then(c => c.put(e.request, copy)); }
-      return res;
-    }).catch(() => caches.match(e.request, { ignoreSearch: true })));
+    e.respondWith(caches.open(APP).then(async c => {
+      const hit = await c.match(e.request, { ignoreSearch: true });
+      const net = fetch(e.request).then(res => { if (res.ok) c.put(e.request, res.clone()); return res; });
+      if (hit) { e.waitUntil(net.catch(() => {})); return hit; }
+      return net;
+    }));
   }
 });
