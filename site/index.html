@@ -11,17 +11,37 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="stylesheet" href="vendor/leaflet.min.css">
+<script>
+  // Theme before first paint: saved choice, else the phone's setting.
+  (function () {
+    var t = null;
+    try { t = JSON.parse(localStorage.getItem("theme")); } catch (e) {}
+    if (t !== "dark" && t !== "light") t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    document.documentElement.setAttribute("data-theme", t);
+  })();
+</script>
 <style>
   :root {
     --bg: #ffffff; --fg: #16202c; --muted: #5b6673; --line: #d6dbe1; --chip: #eef1f5;
     --accent: #1565d8; --shadow: 0 4px 18px rgba(0,0,0,.18);
     --d0: #148a3a; --d1: #0b8f9c; --d2: #7a4a1d; --d3: #e07800;
     --d4: #d92323; --d5: #b0278f; --d6: #1565d8; --d7: #6a3fc4;
+    --mapbg: #e8e8e8; --report-bg: #fff8dc; --report-line: #ecd98c; --report-fg: #222; --toast: #16202c;
+    color-scheme: light;
+  }
+  /* Night mode: dark surfaces, brighter direction colors so they read on a dark map */
+  :root[data-theme="dark"] {
+    --bg: #161c24; --fg: #e6ebf1; --muted: #9aa6b4; --line: #334050; --chip: #232c37;
+    --accent: #3b82f6; --shadow: 0 4px 18px rgba(0,0,0,.55);
+    --d0: #3ccf6e; --d1: #2cc6d3; --d2: #c8915a; --d3: #ffa040;
+    --d4: #ff5c5c; --d5: #e46ad0; --d6: #5aa2ff; --d7: #a98bff;
+    --mapbg: #1b2129; --report-bg: #2e2a17; --report-line: #6b5a1e; --report-fg: #f3e7b5; --toast: #2c3846;
+    color-scheme: dark;
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg);
     font-family: system-ui, -apple-system, "Segoe UI", Arial, sans-serif; -webkit-tap-highlight-color: transparent; }
-  #map { position: fixed; inset: 0; background: #e8e8e8; }
+  #map { position: fixed; inset: 0; background: var(--mapbg); }
 
   /* Search bar */
   #top { position: fixed; top: 0; left: 0; right: 0; z-index: 1000; padding: calc(env(safe-area-inset-top) + 10px) 12px 0; pointer-events: none; }
@@ -32,7 +52,7 @@
   .btn { font: inherit; font-size: 16px; border: 0; border-radius: 12px; padding: 0 14px; background: var(--bg); color: var(--fg);
     box-shadow: var(--shadow); cursor: pointer; white-space: nowrap; }
   .btn.primary { background: var(--accent); color: #fff; }
-  #gps { min-width: 52px; font-size: 22px; }
+  #gps, #theme { min-width: 52px; font-size: 22px; }
   #results { pointer-events: auto; margin-top: 6px; background: var(--bg); border-radius: 12px; box-shadow: var(--shadow);
     max-height: 55vh; overflow-y: auto; display: none; }
   #results button { display: block; width: 100%; text-align: right; font: inherit; font-size: 18px; padding: 12px 16px;
@@ -71,12 +91,12 @@
   .dir.static { cursor: default; border-color: transparent; background: var(--chip); }
   .dir small { display: block; font-size: 14px; font-weight: 400; color: var(--muted); }
   .note { font-size: 14px; color: var(--muted); margin-top: 10px; line-height: 1.4; }
-  .report { margin-top: 12px; padding: 12px; border-radius: 12px; background: #fff8dc; border: 1px solid #ecd98c;
-    font-size: 17px; line-height: 1.45; color: #222; }
+  .report { margin-top: 12px; padding: 12px; border-radius: 12px; background: var(--report-bg); border: 1px solid var(--report-line);
+    font-size: 17px; line-height: 1.45; color: var(--report-fg); }
   .actions { display: flex; gap: 8px; margin-top: 10px; }
   .actions .btn { flex: 1; padding: 13px 10px; box-shadow: none; font-weight: 600; }
   .actions .btn:not(.primary) { background: var(--chip); }
-  #toast { position: fixed; left: 50%; top: 110px; transform: translateX(-50%); z-index: 1200; background: #16202c; color: #fff;
+  #toast { position: fixed; left: 50%; top: 110px; transform: translateX(-50%); z-index: 1200; background: var(--toast); color: #fff;
     padding: 10px 18px; border-radius: 22px; font-size: 16px; display: none; max-width: 90vw; text-align: center; }
 
   /* Welcome banner */
@@ -93,7 +113,7 @@
   #welcome li .ic { font-size: 22px; line-height: 1.2; flex: none; width: 28px; text-align: center; }
   #welcome li b { display: block; font-size: 16px; }
   #welcome li span { font-size: 14px; color: var(--muted); line-height: 1.4; }
-  #welcome .ex { margin-top: 12px; padding: 10px 12px; border-radius: 12px; background: #fff8dc; border: 1px solid #ecd98c; font-size: 15px; color: #222; }
+  #welcome .ex { margin-top: 12px; padding: 10px 12px; border-radius: 12px; background: var(--report-bg); border: 1px solid var(--report-line); font-size: 15px; color: var(--report-fg); }
   #welcome .fine { margin: 12px 0 0; font-size: 13px; color: var(--muted); line-height: 1.4; }
   #welcome .actions .btn { padding: 14px 10px; font-size: 17px; }
   #help { width: 100%; margin-top: 8px; padding: 11px; box-shadow: none; background: var(--chip); font-weight: 600; }
@@ -103,6 +123,11 @@
   .gps-dot { width: 18px; height: 18px; border-radius: 50%; background: #1e88ff; border: 3px solid #fff; box-shadow: 0 0 0 2px #1e88ff55, 0 1px 4px #0006; }
   .leaflet-control-attribution { font-size: 10px; }
   .base-tiles { filter: saturate(.55) brightness(1.04); }
+  /* Dark map: invert the light tiles, rotate hues back so water/parks keep their colors, then dim */
+  [data-theme="dark"] .base-tiles { filter: invert(1) hue-rotate(180deg) saturate(.35) brightness(.78) contrast(.92); }
+  [data-theme="dark"] .leaflet-container { background: var(--mapbg); }
+  [data-theme="dark"] .leaflet-control-attribution { background: rgba(22,28,36,.8); color: #9aa6b4; }
+  [data-theme="dark"] .leaflet-control-attribution a { color: #8ab4ff; }
 </style>
 </head>
 <body>
@@ -111,6 +136,7 @@
 <div id="top">
   <div id="searchbox">
     <input id="q" type="search" placeholder="חיפוש רחוב או כביש…" autocomplete="off" enterkeyhint="search" aria-label="חיפוש רחוב">
+    <button id="theme" class="btn" type="button"></button>
     <button id="gps" class="btn" title="איפה אני" aria-label="איפה אני">📍</button>
   </div>
   <div id="results" role="listbox"></div>
@@ -167,8 +193,9 @@ const DIR = [
   { n: "מערב",        adv: "מערבה",        from: "ממזרח",        to: "למערב" },
   { n: "צפון-מערב",   adv: "צפון-מערבה",   from: "מדרום-מזרח",   to: "לצפון-מערב" },
 ];
-const css = getComputedStyle(document.documentElement);
-const COLOR = DIR.map((_, i) => css.getPropertyValue("--d" + i).trim());
+let COLOR = [];
+const readColors = () => { const css = getComputedStyle(document.documentElement); COLOR = DIR.map((_, i) => css.getPropertyValue("--d" + i).trim()); };
+readColors();
 const travelText = d => DIR[d].from + " " + DIR[d].to;   // e.g. "מצפון לדרום"
 const MIN_DATA_ZOOM = 14, ARROW_ZOOM = 16;
 
@@ -239,17 +266,17 @@ function loadLoc(li) {
   if (pending.has(li)) return pending.get(li);
   const loc = IDX.loc[li];
   const p = fetch("data/loc/" + loc.k + ".json").then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(data => {
-    const segs = [], layer = L.layerGroup();
+    const segs = [], layer = L.layerGroup(), lines = [];
     for (const st of data.s) {
       st.li = li;
       for (const seg of st.s) {
         segs.push({ st, seg });
         const back = (seg.d + 4) % 8;
-        L.polyline(seg.c, { color: COLOR[seg.d], weight: 5, opacity: .9, interactive: false }).addTo(layer);
-        if (!seg.o) L.polyline(seg.c, { color: COLOR[back], weight: 5, opacity: .95, dashArray: "9 9", interactive: false }).addTo(layer);
+        lines.push([L.polyline(seg.c, { color: COLOR[seg.d], weight: 5, opacity: .9, interactive: false }).addTo(layer), seg.d]);
+        if (!seg.o) lines.push([L.polyline(seg.c, { color: COLOR[back], weight: 5, opacity: .95, dashArray: "9 9", interactive: false }).addTo(layer), back]);
       }
     }
-    const rec = { streets: data.s, segs, layer, bounds: bboxBounds(loc.b) };
+    const rec = { streets: data.s, segs, layer, lines, bounds: bboxBounds(loc.b) };
     LOCS.set(li, rec); pending.delete(li);
     return rec;
   }).catch(e => { pending.delete(li); throw e; });
@@ -313,8 +340,28 @@ function roseSvg(size, labels) {
   if (!labels) s += `<path d="M0,-70 L18,-30 L-18,-30 Z" fill="#fff"/><text x="0" y="12" text-anchor="middle" font-size="44" font-weight="800" fill="#fff">צ</text>`;
   return s + "</svg>";
 }
-$("legendBtn").innerHTML = roseSvg(56, false);
-$("legendRose").innerHTML = roseSvg(200, true);
+function drawLegend() {
+  $("legendBtn").innerHTML = roseSvg(56, false);
+  $("legendRose").innerHTML = roseSvg(200, true);
+}
+drawLegend();
+
+/* ---------- day / night ---------- */
+function applyTheme(t, save) {
+  document.documentElement.setAttribute("data-theme", t);
+  if (save) store.set("theme", t);
+  const night = t === "dark";
+  $("theme").textContent = night ? "☀️" : "🌙";
+  $("theme").title = $("theme").ariaLabel = night ? "מצב יום" : "מצב לילה";
+  document.querySelector('meta[name="theme-color"]').content = night ? "#161c24" : "#2b3442";
+  readColors();
+  drawLegend();
+  for (const rec of LOCS.values()) for (const [pl, d] of rec.lines) pl.setStyle({ color: COLOR[d] });
+  drawArrows();
+}
+$("theme").onclick = () => applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark", true);
+// Follow the phone's setting until the user picks one here.
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", e => { if (!store.get("theme")) applyTheme(e.matches ? "dark" : "light"); });
 $("legendBtn").onclick = () => { const l = $("legend"); l.style.display = l.style.display === "block" ? "none" : "block"; };
 
 $("offline").onclick = async () => {
@@ -571,6 +618,7 @@ $("help").onclick = () => { $("legend").style.display = "none"; welcome.classLis
 if (!store.get("welcomeSeen")) welcome.classList.add("open");
 
 /* ---------- start ---------- */
+applyTheme(document.documentElement.dataset.theme);
 const v = store.get("view");
 map.setView(v ? [v[0], v[1]] : [32.075, 34.8], v ? v[2] : 14);
 fetch("data/index.json").then(r => r.json()).then(idx => {
