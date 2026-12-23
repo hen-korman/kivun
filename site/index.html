@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>כיווני נסיעה גבעתיים</title>
+<meta name="description" content="מפת כיווני נסיעה ברחובות גבעתיים: חיפוש רחוב, כיוון נסיעה ומספר בית לדוח.">
+<meta name="theme-color" content="#16202c">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="stylesheet" href="vendor/leaflet.min.css">
+<style>
+  :root {
+    --bg: #ffffff; --fg: #16202c; --muted: #5b6673; --line: #d6dbe1; --chip: #eef1f5;
+    --accent: #1565d8; --shadow: 0 4px 18px rgba(0,0,0,.18);
+    --d0: #148a3a; --d1: #0b8f9c; --d2: #7a4a1d; --d3: #e07800;
+    --d4: #d92323; --d5: #b0278f; --d6: #1565d8; --d7: #6a3fc4;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg);
+    font-family: system-ui, -apple-system, "Segoe UI", Arial, sans-serif; -webkit-tap-highlight-color: transparent; }
+  #map { position: fixed; inset: 0; background: #e8e8e8; }
+
+  /* Search bar */
+  #top { position: fixed; top: 0; left: 0; right: 0; z-index: 1000; padding: calc(env(safe-area-inset-top) + 10px) 12px 0; pointer-events: none; }
+  #searchbox { pointer-events: auto; display: flex; gap: 8px; }
+  #q { flex: 1; min-width: 0; font-size: 18px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line);
+    background: var(--bg); color: var(--fg); box-shadow: var(--shadow); outline: none; }
+  #q:focus { border-color: var(--accent); }
+  .btn { font: inherit; font-size: 16px; border: 0; border-radius: 12px; padding: 0 14px; background: var(--bg); color: var(--fg);
+    box-shadow: var(--shadow); cursor: pointer; white-space: nowrap; }
+  .btn.primary { background: var(--accent); color: #fff; }
+  #gps { min-width: 52px; font-size: 22px; }
+  #results { pointer-events: auto; margin-top: 6px; background: var(--bg); border-radius: 12px; box-shadow: var(--shadow);
+    max-height: 50vh; overflow-y: auto; display: none; }
+  #results button { display: block; width: 100%; text-align: right; font: inherit; font-size: 18px; padding: 13px 16px;
+    background: none; border: 0; border-bottom: 1px solid var(--chip); color: var(--fg); cursor: pointer; }
+  #results button:last-child { border-bottom: 0; }
+  #results small { color: var(--muted); margin-inline-start: 8px; font-size: 14px; }
+  #results .empty { padding: 14px 16px; color: var(--muted); }
+
+  /* Legend */
+  #legendBtn { position: fixed; left: 12px; bottom: calc(env(safe-area-inset-bottom) + 24px); z-index: 900; width: 64px; height: 64px;
+    padding: 4px; border-radius: 50%; }
+  #legend { position: fixed; left: 12px; bottom: calc(env(safe-area-inset-bottom) + 96px); z-index: 900; background: var(--bg);
+    border-radius: 14px; box-shadow: var(--shadow); padding: 12px 14px; font-size: 14px; display: none; width: 230px; }
+  #legend h3 { margin: 0 0 6px; font-size: 15px; }
+  #legend p { margin: 8px 0 0; color: var(--muted); line-height: 1.4; }
+
+  /* Bottom card */
+  #card { position: fixed; left: 0; right: 0; bottom: 0; z-index: 1100; background: var(--bg); border-radius: 18px 18px 0 0;
+    box-shadow: 0 -4px 22px rgba(0,0,0,.22); padding: 14px 16px calc(env(safe-area-inset-bottom) + 16px);
+    transform: translateY(110%); transition: transform .2s ease; max-height: 70vh; overflow-y: auto; }
+  #card.open { transform: none; }
+  #card .head { display: flex; align-items: flex-start; gap: 10px; }
+  #card h2 { margin: 0; font-size: 24px; flex: 1; }
+  #card .sub { color: var(--muted); font-size: 15px; margin-top: 3px; }
+  #close { background: var(--chip); box-shadow: none; font-size: 20px; padding: 6px 12px; }
+  .dirs { display: grid; gap: 8px; margin-top: 12px; }
+  .dir { display: flex; align-items: center; gap: 12px; font: inherit; font-size: 20px; font-weight: 600; padding: 12px 14px;
+    border-radius: 12px; border: 2px solid var(--line); background: var(--bg); color: var(--fg); cursor: pointer; text-align: right; }
+  .dir .arr { width: 34px; height: 34px; flex: none; }
+  .dir.sel { border-color: var(--fg); background: var(--chip); }
+  .dir.static { cursor: default; border-color: transparent; background: var(--chip); }
+  .dir small { display: block; font-size: 14px; font-weight: 400; color: var(--muted); }
+  .note { font-size: 14px; color: var(--muted); margin-top: 10px; line-height: 1.4; }
+  .report { margin-top: 12px; padding: 12px; border-radius: 12px; background: #fff8dc; border: 1px solid #ecd98c;
+    font-size: 17px; line-height: 1.45; color: #222; }
+  .actions { display: flex; gap: 8px; margin-top: 10px; }
+  .actions .btn { flex: 1; padding: 13px 10px; box-shadow: none; font-weight: 600; }
+  .actions .btn:not(.primary) { background: var(--chip); }
+  #toast { position: fixed; left: 50%; top: 90px; transform: translateX(-50%); z-index: 1200; background: #16202c; color: #fff;
+    padding: 10px 18px; border-radius: 22px; font-size: 16px; display: none; }
+
+  .leaflet-container { font-family: inherit; }
+  .arrow-icon { pointer-events: none; }
+  .gps-dot { width: 18px; height: 18px; border-radius: 50%; background: #1e88ff; border: 3px solid #fff; box-shadow: 0 0 0 2px #1e88ff55, 0 1px 4px #0006; }
+  .leaflet-control-attribution { font-size: 10px; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<div id="top">
+  <div id="searchbox">
+    <input id="q" type="search" placeholder="חיפוש רחוב…" autocomplete="off" enterkeyhint="search" aria-label="חיפוש רחוב">
+    <button id="gps" class="btn" title="איפה אני" aria-label="איפה אני">📍</button>
+  </div>
+  <div id="results" role="listbox"></div>
+</div>
+
+<button id="legendBtn" class="btn" aria-label="מקרא"></button>
+<div id="legend">
+  <h3>צבע לפי כיוון הנסיעה</h3>
+  <div id="legendRose"></div>
+  <p>קו רציף אחד: חד סטרי. קו מקווקו בשני צבעים: דו סטרי.<br>לחצו על כל קטע רחוב כדי לקבל כיוון ומספר בית.</p>
+  <p>מקור: © תורמי OpenStreetMap. ייתכנו טעויות. התמרור בשטח קובע.</p>
+</div>
+
+<div id="card" aria-live="polite"></div>
+<div id="toast"></div>
+
+<script src="vendor/leaflet.min.js"></script>
+<script src="streets.js"></script>
+<script>
+"use strict";
+const D = window.GIV;
+const DIR = [
+  // name, adverb, "from" form
+  { n: "צפון",        adv: "צפונה",        from: "מדרום",        to: "לצפון" },
+  { n: "צפון-מזרח",   adv: "צפון-מזרחה",   from: "מדרום-מערב",   to: "לצפון-מזרח" },
+  { n: "מזרח",        adv: "מזרחה",        from: "ממערב",        to: "למזרח" },
+  { n: "דרום-מזרח",   adv: "דרום-מזרחה",   from: "מצפון-מערב",   to: "לדרום-מזרח" },
+  { n: "דרום",        adv: "דרומה",        from: "מצפון",        to: "לדרום" },
+  { n: "דרום-מערב",   adv: "דרום-מערבה",   from: "מצפון-מזרח",   to: "לדרום-מערב" },
+  { n: "מערב",        adv: "מערבה",        from: "ממזרח",        to: "למערב" },
+  { n: "צפון-מערב",   adv: "צפון-מערבה",   from: "מדרום-מזרח",   to: "לצפון-מערב" },
+];
+const css = getComputedStyle(document.documentElement);
+const COLOR = DIR.map((_, i) => css.getPropertyValue("--d" + i).trim());
+const travelText = d => DIR[d].from + " " + DIR[d].to;   // e.g. "מצפון לדרום"
+
+const $ = id => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => {
+  const e = Object.assign(document.createElement(tag), props);
+  for (const k of kids) e.append(k);
+  return e;
+};
+
+/* ---------- geometry helpers ---------- */
+function metres(a, b) {
+  const lat = (a[0] + b[0]) / 2 * Math.PI / 180;
+  return Math.hypot((b[1] - a[1]) * 111320 * Math.cos(lat), (b[0] - a[0]) * 110540);
+}
+function bearing(a, b) {
+  const lat = (a[0] + b[0]) / 2 * Math.PI / 180;
+  return (Math.atan2((b[1] - a[1]) * Math.cos(lat), b[0] - a[0]) * 180 / Math.PI + 360) % 360;
+}
+// Point at fraction f along a polyline, plus the local bearing there.
+function along(c, f) {
+  let total = 0; const L = [];
+  for (let i = 0; i < c.length - 1; i++) { L.push(metres(c[i], c[i + 1])); total += L[i]; }
+  let t = total * f;
+  for (let i = 0; i < L.length; i++) {
+    if (t <= L[i] || i === L.length - 1) {
+      const r = L[i] ? Math.min(1, t / L[i]) : 0;
+      return { p: [c[i][0] + (c[i + 1][0] - c[i][0]) * r, c[i][1] + (c[i + 1][1] - c[i][1]) * r], b: bearing(c[i], c[i + 1]) };
+    }
+    t -= L[i];
+  }
+}
+function distToSegPx(p, a, b) {
+  const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
+  let t = l2 ? ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2 : 0;
+  t = Math.max(0, Math.min(1, t));
+  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+}
+
+/* ---------- map ---------- */
+const allPts = D.boundary.flat();
+const bounds = L.latLngBounds(allPts.length ? allPts : D.streets.flatMap(s => s.s.flatMap(g => g.c)));
+const map = L.map("map", { zoomControl: false, maxBounds: bounds.pad(0.6), minZoom: 13, maxZoom: 19, tap: true })
+  .fitBounds(bounds, { padding: [10, 70] });
+map.attributionControl.setPrefix(false);
+map.createPane("labels").style.zIndex = 450;
+map.getPane("labels").style.pointerEvents = "none";
+const TILE_ATTR = '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> © <a href="https://carto.com/attributions">CARTO</a>';
+L.tileLayer("https://{s}.basemaps.cartocdn.com/light_nolabels/{z}/{x}/{y}{r}.png", { subdomains: "abcd", maxZoom: 19, attribution: TILE_ATTR }).addTo(map);
+L.tileLayer("https://{s}.basemaps.cartocdn.com/light_only_labels/{z}/{x}/{y}{r}.png", { subdomains: "abcd", maxZoom: 19, pane: "labels" }).addTo(map);
+
+for (const ring of D.boundary) L.polyline(ring, { color: "#555", weight: 2, dashArray: "6 6", opacity: .7, interactive: false }).addTo(map);
+
+const highlight = L.layerGroup().addTo(map);
+const lines = L.layerGroup().addTo(map);
+const arrows = L.layerGroup();
+const SEGS = [];   // flat list: {st, seg}
+for (const st of D.streets) {
+  for (const seg of st.s) {
+    SEGS.push({ st, seg });
+    const back = (seg.d + 4) % 8;
+    L.polyline(seg.c, { color: COLOR[seg.d], weight: 5, opacity: .9, interactive: false }).addTo(lines);
+    if (!seg.o) L.polyline(seg.c, { color: COLOR[back], weight: 5, opacity: .95, dashArray: "9 9", interactive: false }).addTo(lines);
+    if (seg.o) addArrow(seg.c, 0.5, false, COLOR[seg.d]);
+    else { addArrow(seg.c, 0.33, false, COLOR[seg.d]); addArrow(seg.c, 0.67, true, COLOR[back]); }
+  }
+}
+function arrowSvg(color, deg, size = 22) {
+  return `<svg width="${size}" height="${size}" viewBox="-12 -12 24 24" style="transform:rotate(${deg}deg)">` +
+    `<path d="M0,-10 L8,7 L0,3 L-8,7 Z" fill="${color}" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg>`;
+}
+function addArrow(c, f, reverse, color) {
+  const a = along(c, f);
+  if (!a) return;
+  const deg = (a.b + (reverse ? 180 : 0)) % 360;
+  L.marker(a.p, { interactive: false, keyboard: false,
+    icon: L.divIcon({ className: "arrow-icon", html: arrowSvg(color, deg), iconSize: [22, 22], iconAnchor: [11, 11] }) }).addTo(arrows);
+}
+function syncArrows() { map.getZoom() >= 16 ? arrows.addTo(map) : arrows.remove(); }
+map.on("zoomend", syncArrows); syncArrows();
+
+/* ---------- legend ---------- */
+function roseSvg(size, labels) {
+  let s = `<svg width="${size}" height="${size}" viewBox="-100 -100 200 200" aria-hidden="true">`;
+  for (let i = 0; i < 8; i++) {
+    const a0 = (i * 45 - 22.5 - 90) * Math.PI / 180, a1 = (i * 45 + 22.5 - 90) * Math.PI / 180, r = labels ? 62 : 96;
+    s += `<path d="M0,0 L${r * Math.cos(a0)},${r * Math.sin(a0)} A${r},${r} 0 0 1 ${r * Math.cos(a1)},${r * Math.sin(a1)} Z" fill="${COLOR[i]}" stroke="#fff" stroke-width="3"/>`;
+    if (labels) {
+      const am = (i * 45 - 90) * Math.PI / 180, lr = i % 2 ? 84 : 80;
+      s += `<text x="${lr * Math.cos(am)}" y="${lr * Math.sin(am) + 5}" text-anchor="middle" font-size="${i % 2 ? 13 : 16}" font-weight="700" fill="${COLOR[i]}">${DIR[i].adv}</text>`;
+    }
+  }
+  if (!labels) s += `<path d="M0,-70 L18,-30 L-18,-30 Z" fill="#fff"/><text x="0" y="12" text-anchor="middle" font-size="44" font-weight="800" fill="#fff">צ</text>`;
+  return s + "</svg>";
+}
+$("legendBtn").innerHTML = roseSvg(56, false);
+$("legendRose").innerHTML = roseSvg(200, true);
+$("legendBtn").onclick = () => { const l = $("legend"); l.style.display = l.style.display === "block" ? "none" : "block"; };
+
+/* ---------- search ---------- */
+const norm = s => s.replace(/["'׳״`\-.()]/g, "").replace(/^(רחוב|רח|שדרות|שד)\s+/, "")
+  .replace(/יי/g, "י").replace(/וו/g, "ו").replace(/\s+/g, " ").trim().toLowerCase();
+const INDEX = D.streets.map(st => ({ st, keys: [st.n, ...st.alt].map(norm) }));
+function search(q) {
+  q = norm(q);
+  if (!q) return [];
+  const scored = [];
+  for (const { st, keys } of INDEX) {
+    let best = 99;
+    for (const k of keys) {
+      if (k.startsWith(q)) best = Math.min(best, 0);
+      else if (k.split(" ").some(w => w.startsWith(q))) best = Math.min(best, 1);
+      else if (k.includes(q)) best = Math.min(best, 2);
+    }
+    if (best < 99) scored.push([best, st]);
+  }
+  return scored.sort((a, b) => a[0] - b[0] || a[1].n.localeCompare(b[1].n, "he")).slice(0, 12).map(x => x[1]);
+}
+const qEl = $("q"), resEl = $("results");
+function renderResults() {
+  const list = search(qEl.value);
+  resEl.replaceChildren();
+  if (!qEl.value.trim()) { resEl.style.display = "none"; return; }
+  if (!list.length) resEl.append(el("div", { className: "empty", textContent: "לא נמצא רחוב בשם הזה בגבעתיים" }));
+  for (const st of list) {
+    const b = el("button", { type: "button" }, st.n);
+    const en = st.alt.find(a => /[a-z]/i.test(a));
+    if (en) b.append(el("small", { textContent: en }));
+    b.onclick = () => { qEl.value = st.n; resEl.style.display = "none"; qEl.blur(); showStreet(st); };
+    resEl.append(b);
+  }
+  resEl.style.display = "block";
+}
+qEl.addEventListener("input", renderResults);
+qEl.addEventListener("focus", renderResults);
+qEl.addEventListener("keydown", e => { if (e.key === "Enter") { const r = search(qEl.value); if (r[0]) { qEl.value = r[0].n; resEl.style.display = "none"; qEl.blur(); showStreet(r[0]); } } });
+map.on("click", () => { resEl.style.display = "none"; });
+
+/* ---------- house numbers ---------- */
+function nearestNumber(st, p) {
+  let best = null, bd = 120;   // metres
+  for (const a of st.a) { const d = metres(p, a); if (d < bd) { bd = d; best = a[2]; } }
+  return best;
+}
+function numberRange(st) {
+  const n = st.a.map(a => parseInt(a[2], 10)).filter(x => !isNaN(x));
+  return n.length ? [Math.min(...n), Math.max(...n)] : null;
+}
+
+/* ---------- card ---------- */
+const card = $("card");
+function closeCard() { card.classList.remove("open"); highlight.clearLayers(); }
+function dirButton(d, opts = {}) {
+  const b = el(opts.static ? "div" : "button", { className: "dir" + (opts.static ? " static" : "") + (opts.sel ? " sel" : "") });
+  if (!opts.static) b.type = "button";
+  const ic = el("span", { className: "arr" }); ic.innerHTML = arrowSvg(COLOR[d], d * 45, 34);
+  b.append(ic, el("span", {}, travelText(d), el("small", { textContent: "נסיעה " + DIR[d].adv })));
+  return b;
+}
+function cardHead(title, sub) {
+  const close = el("button", { className: "btn", id: "close", type: "button", textContent: "✕", ariaLabel: "סגירה" });
+  close.onclick = closeCard;
+  return el("div", { className: "head" }, el("div", { style: "flex:1" }, el("h2", { textContent: title }), el("div", { className: "sub", textContent: sub })), close);
+}
+function toast(msg) {
+  const t = $("toast"); t.textContent = msg; t.style.display = "block";
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.style.display = "none", 1800);
+}
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); }
+  catch { const ta = el("textarea", { value: text }); document.body.append(ta); ta.select(); document.execCommand("copy"); ta.remove(); }
+  toast("הועתק – אפשר להדביק בדוח");
+}
+
+// Card for one tapped segment at point p.
+function showSegment(hit, p, preferBearing) {
+  const { st, seg } = hit;
+  highlight.clearLayers();
+  L.polyline(seg.c, { color: "#ffd400", weight: 16, opacity: .75, interactive: false }).addTo(highlight);
+  const num = nearestNumber(st, p);
+  const choices = seg.o ? [seg.d] : [seg.d, (seg.d + 4) % 8];
+  let sel = seg.o ? seg.d : null;
+  if (!seg.o && preferBearing != null) {
+    const diff = Math.abs(((preferBearing - seg.d * 45) % 360 + 540) % 360 - 180);   // distance from seg.d, 0..180
+    sel = diff > 90 ? seg.d : choices[1];
+  }
+  const render = () => {
+    const sub = (seg.o ? "חד סטרי" : "דו סטרי") + (num ? ` · ליד מס' ${num} (משוער)` : "");
+    const dirs = el("div", { className: "dirs" });
+    for (const d of choices) {
+      const b = dirButton(d, { static: !!seg.o, sel: d === sel });
+      if (!seg.o) b.onclick = () => { sel = d; render(); };
+      dirs.append(b);
+    }
+    const kids = [cardHead("רחוב " + st.n, sub), dirs];
+    if (sel == null) kids.push(el("div", { className: "note", textContent: "רחוב דו סטרי – בחרו לאיזה כיוון נסע הרכב." }));
+    else {
+      const text = `ברחוב ${st.n}${num ? `, ליד מס' ${num}` : ""}, בכיוון נסיעה ${travelText(sel)}`;
+      const copy = el("button", { className: "btn primary", type: "button", textContent: "העתקה לדוח" });
+      copy.onclick = () => copyText(text);
+      const acts = el("div", { className: "actions" }, copy);
+      if (navigator.share) {
+        const sh = el("button", { className: "btn", type: "button", textContent: "שיתוף" });
+        sh.onclick = () => navigator.share({ text }).catch(() => {});
+        acts.append(sh);
+      }
+      kids.push(el("div", { className: "report", textContent: text }), acts);
+    }
+    kids.push(el("div", { className: "note", textContent: "כיוון לפי המהלך הכללי של הקטע. התמרור בשטח קובע." }));
+    card.replaceChildren(...kids);
+    card.classList.add("open");
+  };
+  render();
+}
+
+// Card for a whole street picked from search.
+function showStreet(st) {
+  highlight.clearLayers();
+  const b = L.latLngBounds(st.s.flatMap(g => g.c));
+  for (const g of st.s) L.polyline(g.c, { color: "#ffd400", weight: 16, opacity: .75, interactive: false }).addTo(highlight);
+  map.fitBounds(b, { padding: [40, 40], paddingBottomRight: [40, card.offsetHeight + 40], maxZoom: 18 });
+  const oneDirs = new Set(st.s.filter(g => g.o).map(g => g.d));
+  const twoAxes = new Set(st.s.filter(g => !g.o).map(g => Math.min(g.d, (g.d + 4) % 8)));
+  const range = numberRange(st);
+  const kind = oneDirs.size && twoAxes.size ? "חלקו חד סטרי וחלקו דו סטרי" : oneDirs.size ? "חד סטרי" : "דו סטרי";
+  const dirs = el("div", { className: "dirs" });
+  for (const d of [...oneDirs].sort()) dirs.append(dirButton(d, { static: true }));
+  for (const a of [...twoAxes].sort()) {
+    const row = el("div", { className: "dir static" });
+    const ic = el("span", { className: "arr" }); ic.innerHTML = arrowSvg(COLOR[a], a * 45, 34);
+    row.append(ic, el("span", {}, "דו סטרי: " + DIR[(a + 4) % 8].n + " ↔ " + DIR[a].n));
+    dirs.append(row);
+  }
+  card.replaceChildren(
+    cardHead("רחוב " + st.n, kind + (range ? ` · מספרים ${range[0]}–${range[1]}` : "")),
+    dirs,
+    el("div", { className: "note", textContent: "לחצו על המקום המדויק ברחוב כדי לקבל כיוון, מספר בית ונוסח לדוח." }));
+  card.classList.add("open");
+}
+
+// Tap on the map: nearest segment within ~28px.
+function nearestSegment(latlng, maxPx) {
+  const p = map.latLngToLayerPoint(latlng);
+  let best = null, bd = maxPx;
+  for (const h of SEGS) {
+    const pts = h.seg.c.map(c => map.latLngToLayerPoint(c));
+    for (let i = 0; i < pts.length - 1; i++) {
+      const d = distToSegPx(p, pts[i], pts[i + 1]);
+      if (d < bd) { bd = d; best = h; }
+    }
+  }
+  return best;
+}
+map.on("click", e => {
+  const hit = nearestSegment(e.latlng, 28);
+  if (hit) showSegment(hit, [e.latlng.lat, e.latlng.lng]);
+  else closeCard();
+});
+
+/* ---------- GPS ---------- */
+let gpsMarker = null;
+$("gps").onclick = () => {
+  if (!navigator.geolocation) return toast("המכשיר לא תומך במיקום");
+  toast("מאתר מיקום…");
+  navigator.geolocation.getCurrentPosition(pos => {
+    const ll = L.latLng(pos.coords.latitude, pos.coords.longitude);
+    if (gpsMarker) gpsMarker.remove();
+    gpsMarker = L.marker(ll, { interactive: false, icon: L.divIcon({ className: "", html: '<div class="gps-dot"></div>', iconSize: [18, 18], iconAnchor: [9, 9] }) }).addTo(map);
+    if (!bounds.pad(0.3).contains(ll)) { toast("נראה שאתה מחוץ לגבעתיים"); map.setView(ll, 16); return; }
+    map.setView(ll, 18);
+    // Search in metres: convert 60 m to pixels at this zoom.
+    const px = map.latLngToLayerPoint(ll).distanceTo(map.latLngToLayerPoint(L.latLng(ll.lat + 60 / 110540, ll.lng)));
+    const hit = nearestSegment(ll, px);
+    const heading = pos.coords.speed > 1.5 && pos.coords.heading != null && !isNaN(pos.coords.heading) ? pos.coords.heading : null;
+    if (hit) showSegment(hit, [ll.lat, ll.lng], heading);
+    else toast("לא נמצא רחוב קרוב");
+  }, err => toast(err.code === 1 ? "צריך לאשר גישה למיקום" : "לא הצלחתי לאתר מיקום"),
+  { enableHighAccuracy: true, timeout: 15000, maximumAge: 5000 });
+};
+
+if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js");
+</script>
+</body>
+</html>
