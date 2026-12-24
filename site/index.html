@@ -26,7 +26,7 @@
     --accent: #1565d8; --shadow: 0 4px 18px rgba(0,0,0,.18);
     --d0: #148a3a; --d1: #0b8f9c; --d2: #7a4a1d; --d3: #e07800;
     --d4: #d92323; --d5: #b0278f; --d6: #1565d8; --d7: #6a3fc4;
-    --mapbg: #e8e8e8; --report-bg: #fff8dc; --report-line: #ecd98c; --report-fg: #222; --toast: #16202c;
+    --mapbg: #e8e8e8; --label-bg: rgba(255,255,255,.9); --report-bg: #fff8dc; --report-line: #ecd98c; --report-fg: #222; --toast: #16202c;
     color-scheme: light;
   }
   /* Night mode: dark surfaces, brighter direction colors so they read on a dark map */
@@ -35,7 +35,7 @@
     --accent: #3b82f6; --shadow: 0 4px 18px rgba(0,0,0,.55);
     --d0: #3ccf6e; --d1: #2cc6d3; --d2: #c8915a; --d3: #ffa040;
     --d4: #ff5c5c; --d5: #e46ad0; --d6: #5aa2ff; --d7: #a98bff;
-    --mapbg: #1b2129; --report-bg: #2e2a17; --report-line: #6b5a1e; --report-fg: #f3e7b5; --toast: #2c3846;
+    --mapbg: #1b2129; --label-bg: rgba(22,28,36,.88); --report-bg: #2e2a17; --report-line: #6b5a1e; --report-fg: #f3e7b5; --toast: #2c3846;
     color-scheme: dark;
   }
   * { box-sizing: border-box; }
@@ -93,6 +93,11 @@
   .dir.static { cursor: default; border-color: transparent; background: var(--chip); }
   .dir small { display: block; font-size: 14px; font-weight: 400; color: var(--muted); }
   .note { font-size: 14px; color: var(--muted); margin-top: 10px; line-height: 1.4; }
+  .numrow { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 16px; }
+  .numrow input { width: 90px; font: inherit; font-size: 18px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line);
+    background: var(--bg); color: var(--fg); text-align: center; }
+  .numrow small { color: var(--muted); font-size: 13px; }
+  .cross { margin-top: 10px; font-size: 16px; }
   .report { margin-top: 12px; padding: 12px; border-radius: 12px; background: var(--report-bg); border: 1px solid var(--report-line);
     font-size: 17px; line-height: 1.45; color: var(--report-fg); }
   .actions { display: flex; gap: 8px; margin-top: 10px; }
@@ -124,6 +129,13 @@
   .arrow-icon { pointer-events: none; }
   .gps-dot { width: 18px; height: 18px; border-radius: 50%; background: #1e88ff; border: 3px solid #fff; box-shadow: 0 0 0 2px #1e88ff55, 0 1px 4px #0006; }
   .leaflet-control-attribution { font-size: 10px; }
+  /* Street names and house numbers drawn over the colored lines (the map's own names are hidden under them) */
+  .st-label { position: absolute; left: 0; top: 0; white-space: nowrap; pointer-events: none; font: 700 12px/1.3 system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+    color: var(--fg); background: var(--label-bg); padding: 0 5px; border-radius: 7px; }
+  .hn { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); white-space: nowrap; pointer-events: none;
+    font: 600 11px/1 system-ui, -apple-system, "Segoe UI", Arial, sans-serif; color: var(--muted);
+    text-shadow: 0 0 2px var(--bg), 0 0 2px var(--bg), 0 0 3px var(--bg); }
+  .pin { width: 22px; height: 22px; border-radius: 50%; background: #e53935; border: 3px solid #fff; box-shadow: 0 0 0 6px #e5393555, 0 2px 6px #0007; }
   .base-tiles { filter: saturate(.55) brightness(1.04); }
   /* Dark map: invert the light tiles, rotate hues back so water/parks keep their colors, then dim */
   [data-theme="dark"] .base-tiles { filter: invert(1) hue-rotate(180deg) saturate(.35) brightness(.78) contrast(.92); }
@@ -199,7 +211,7 @@ let COLOR = [];
 const readColors = () => { const css = getComputedStyle(document.documentElement); COLOR = DIR.map((_, i) => css.getPropertyValue("--d" + i).trim()); };
 readColors();
 const travelText = d => DIR[d].from + " " + DIR[d].to;   // e.g. "מצפון לדרום"
-const MIN_DATA_ZOOM = 14, ARROW_ZOOM = 16;
+const MIN_DATA_ZOOM = 14, ARROW_ZOOM = 16, NUMBER_ZOOM = 17;
 
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => {
@@ -257,6 +269,7 @@ base.on("tileerror", () => {
 });
 const highlight = L.layerGroup().addTo(map);
 const arrows = L.layerGroup().addTo(map);
+const labels = L.layerGroup().addTo(map);
 
 /* ---------- data loading (one file per locality) ---------- */
 let IDX = null;                 // {loc:[{k,n,d,b,z}], st:[[name, locIdx, ...alt]]}
@@ -311,20 +324,54 @@ function addArrow(c, f, reverse, color) {
   L.marker(a.p, { interactive: false, keyboard: false,
     icon: L.divIcon({ className: "arrow-icon", html: arrowSvg(color, (a.b + (reverse ? 180 : 0)) % 360), iconSize: [22, 22], iconAnchor: [11, 11] }) }).addTo(arrows);
 }
+const textMarker = (ll, node) => L.marker(ll, { interactive: false, keyboard: false, icon: L.divIcon({ className: "", html: node, iconSize: [0, 0] }) });
+// Arrows, street names and house numbers for the visible part of the map.
 function drawArrows() {
-  arrows.clearLayers();
+  arrows.clearLayers(); labels.clearLayers();
   if (!map._loaded) return;
-  if (map.getZoom() < ARROW_ZOOM) return;
-  const vb = map.getBounds();
-  let n = 0;
+  const z = map.getZoom();
+  if (z < ARROW_ZOOM) return;
+  const vb = map.getBounds(), size = map.getSize();
+  const vis = [];
   for (const [li, rec] of LOCS) {
     if (!map.hasLayer(rec.layer)) continue;
-    for (const { seg } of rec.segs) {
-      if (n > 700) return;
-      if (!seg.c.some(p => vb.contains(p))) continue;
-      n++;
-      if (seg.o) addArrow(seg.c, 0.5, false, COLOR[seg.d]);
-      else { addArrow(seg.c, 0.33, false, COLOR[seg.d]); addArrow(seg.c, 0.67, true, COLOR[(seg.d + 4) % 8]); }
+    for (const h of rec.segs) if (h.seg.c.some(p => vb.contains(p))) vis.push(h);
+    if (z >= NUMBER_ZOOM) {
+      let n = 0;
+      for (const st of rec.streets) for (const a of st.a)
+        if (n < 400 && vb.contains(a)) { n++; textMarker(a, el("div", { className: "hn", textContent: a[2] })).addTo(labels); }
+    }
+  }
+  if (vis.length > 700) vis.length = 700;
+
+  // Street names: on the longest pieces first, not overlapping each other, not repeated nearby.
+  const placed = [], labelled = new Set();
+  const cand = vis.map(h => {
+    const c = h.seg.c, a = map.latLngToContainerPoint(c[0]), b = map.latLngToContainerPoint(c[c.length - 1]);
+    return { h, a, b, len: a.distanceTo(b) };
+  }).sort((x, y) => y.len - x.len);
+  for (const { h, a, b, len } of cand) {
+    if (placed.length >= 150) break;
+    const name = h.st.n, w = name.length * 6.6 + 12;
+    if (w > len * 0.65) continue;
+    const mid = along(h.seg.c, 0.5), m = map.latLngToContainerPoint(mid.p);
+    if (m.x < 0 || m.y < 0 || m.x > size.x || m.y > size.y) continue;
+    if (placed.some(q => q.m.distanceTo(m) < (q.w + w) * 0.38 + 8 || (q.name === name && q.m.distanceTo(m) < 260))) continue;
+    placed.push({ m, w, name });
+    labelled.add(h.seg);
+    let deg = Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI;
+    if (deg > 90) deg -= 180; else if (deg < -90) deg += 180;
+    textMarker(mid.p, el("div", { className: "st-label", textContent: name, style: `transform:translate(-50%,-50%) rotate(${deg.toFixed(1)}deg)` })).addTo(labels);
+  }
+  // Arrows keep clear of the name in the middle of the piece.
+  for (const { seg } of vis) {
+    const lab = labelled.has(seg);
+    if (seg.o) {
+      if (lab) { addArrow(seg.c, 0.12, false, COLOR[seg.d]); addArrow(seg.c, 0.88, false, COLOR[seg.d]); }
+      else addArrow(seg.c, 0.5, false, COLOR[seg.d]);
+    } else {
+      addArrow(seg.c, lab ? 0.12 : 0.33, false, COLOR[seg.d]);
+      addArrow(seg.c, lab ? 0.88 : 0.67, true, COLOR[(seg.d + 4) % 8]);
     }
   }
 }
@@ -403,9 +450,22 @@ let SEARCH = [];
 function buildSearch() {
   SEARCH = IDX.st.map(([n, li, ...alt]) => ({ n, li, alt, keys: [n, ...alt].map(norm), city: norm(IDX.loc[li].n) }));
 }
+// "ויצמן 24" -> ["ויצמן", "24"]; "כביש 4" stays a road name.
+function splitNumber(q) {
+  const w = q.split(" ");
+  for (let i = w.length - 1; i > 0; i--)
+    if (/^\d+[א-ת]?$/.test(w[i]) && w[i - 1] !== "כביש") return [[...w.slice(0, i), ...w.slice(i + 1)].join(" "), w[i]];
+  return null;
+}
 function search(q) {
   q = norm(q);
   if (!q) return [];
+  const sp = splitNumber(q);
+  const withNum = sp ? searchStreets(sp[0]).map(e => ({ ...e, num: sp[1] })) : [];
+  const seen = new Set(withNum.map(e => e.n + "|" + e.li));
+  return [...withNum, ...searchStreets(q).filter(e => !seen.has(e.n + "|" + e.li))].slice(0, 25);
+}
+function searchStreets(q) {
   // "ויצמן גבעתיים" -> street + city filter
   const words = q.split(" ");
   const c = map.getCenter();
@@ -436,7 +496,7 @@ function search(q) {
   return out.sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(0, 25).map(x => x[2]);
 }
 const qEl = $("q"), resEl = $("results");
-function pick(e) { qEl.value = e.n; resEl.style.display = "none"; qEl.blur(); showStreet(e.li, e.n); }
+function pick(e) { qEl.value = e.n + (e.num ? " " + e.num : ""); resEl.style.display = "none"; qEl.blur(); showStreet(e.li, e.n, e.num); }
 function renderResults() {
   if (!IDX) return;
   resEl.replaceChildren();
@@ -444,7 +504,7 @@ function renderResults() {
   const list = search(qEl.value);
   if (!list.length) resEl.append(el("div", { className: "empty", textContent: "לא נמצא. אפשר לנסות חלק מהשם, למשל \"ז'בו\"." }));
   for (const e of list) {
-    const b = el("button", { type: "button" }, e.n + " ", el("span", { className: "city", textContent: "· " + IDX.loc[e.li].n }));
+    const b = el("button", { type: "button" }, e.n + (e.num ? " " + e.num : "") + " ", el("span", { className: "city", textContent: "· " + IDX.loc[e.li].n }));
     const en = e.alt.find(a => /[a-z]/i.test(a));
     if (en) b.append(el("small", { textContent: en }));
     b.onclick = () => pick(e);
@@ -463,9 +523,94 @@ function nearestNumber(st, p) {
   for (const a of st.a) { const d = metres(p, a); if (d < bd) { bd = d; best = a[2]; } }
   return best;
 }
+// Position of a house number: the address itself, else between the nearest lower and higher number on the same side.
+function findNumber(st, num) {
+  const key = norm(num);
+  const exact = st.a.find(a => norm(a[2]) === key);
+  if (exact) return { p: [exact[0], exact[1]], num: exact[2], exact: true };
+  const n = parseInt(num, 10);
+  if (isNaN(n)) return null;
+  const same = st.a.map(a => [parseInt(a[2], 10), a]).filter(([x]) => !isNaN(x) && x % 2 === n % 2);
+  const plain = same.find(([x]) => x === n);   // "24" asked, only "24א" in the map
+  if (plain) return { p: [plain[1][0], plain[1][1]], num, exact: true };
+  let lo = null, hi = null;
+  for (const [x, a] of same) {
+    if (x < n && (!lo || x > lo[0])) lo = [x, a];
+    if (x > n && (!hi || x < hi[0])) hi = [x, a];
+  }
+  if (lo && hi && metres(lo[1], hi[1]) < 500) {
+    const r = (n - lo[0]) / (hi[0] - lo[0]);
+    return { p: [lo[1][0] + (hi[1][0] - lo[1][0]) * r, lo[1][1] + (hi[1][1] - lo[1][1]) * r], num, exact: false };
+  }
+  return null;
+}
 function numberRange(st) {
   const n = st.a.map(a => parseInt(a[2], 10)).filter(x => !isNaN(x));
   return n.length ? [Math.min(...n), Math.max(...n)] : null;
+}
+
+/* ---------- cross streets: "בין רחוב X לרחוב Y" / "פינת רחוב X" ---------- */
+// Streets meet at shared points (same rounded coordinates in both streets' pieces).
+function crossIndex(rec) {
+  if (rec.cross) return rec.cross;
+  const m = new Map();
+  for (const { st, seg } of rec.segs) for (const q of seg.c) {
+    const k = q[0] + "," + q[1];
+    let s = m.get(k); if (!s) m.set(k, s = new Set());
+    s.add(st);
+  }
+  return rec.cross = m;
+}
+// Walk along the street from point p (on piece seg) both ways; the first other street met on each side.
+// Side 1 = towards the end of seg (its direction seg.d), side -1 = towards its start.
+function crossStreets(st, seg, p) {
+  const recs = [...LOCS.values()].filter(r => r.bounds.pad(0.05).contains(p));
+  const key = q => q[0] + "," + q[1];
+  const other = k => {
+    for (const r of recs) for (const o of crossIndex(r).get(k) || []) if (o.n !== st.n) return o;
+    return null;
+  };
+  const adj = new Map();
+  const add = (ka, kb, d) => { if (!adj.has(ka)) adj.set(ka, []); adj.get(ka).push([kb, d]); };
+  for (const g of st.s) for (let i = 0; i < g.c.length - 1; i++) {
+    const d = metres(g.c[i], g.c[i + 1]);
+    add(key(g.c[i]), key(g.c[i + 1]), d); add(key(g.c[i + 1]), key(g.c[i]), d);
+  }
+  // the edge of the piece closest to p
+  const c = seg.c, pp = map.latLngToLayerPoint(p);
+  let bi = 0, bd = Infinity;
+  for (let i = 0; i < c.length - 1; i++) {
+    const d = distToSegPx(pp, map.latLngToLayerPoint(c[i]), map.latLngToLayerPoint(c[i + 1]));
+    if (d < bd) { bd = d; bi = i; }
+  }
+  const walk = (start, blocked) => {
+    const ks = key(start), dist = new Map([[ks, metres(p, start)]]), done = new Set();
+    for (;;) {
+      let k = null, d = Infinity;
+      for (const [kk, dd] of dist) if (!done.has(kk) && dd < d) { k = kk; d = dd; }
+      if (k === null || d > 700) return null;
+      done.add(k);
+      const o = other(k);
+      if (o) return { st: o, d };
+      for (const [nk, w] of adj.get(k) || []) {
+        if (k === ks && nk === blocked) continue;
+        if (!done.has(nk) && d + w < (dist.get(nk) ?? Infinity)) dist.set(nk, d + w);
+      }
+    }
+  };
+  return { fwd: walk(c[bi + 1], key(c[bi])), back: walk(c[bi], key(c[bi + 1])) };
+}
+// "פינת רחוב X" / "בין רחוב X לרחוב Y" / "סמוך לרחוב X".
+// With a known travel direction, "בין" goes from where the car came from to where it was heading.
+function crossText(cs, forward) {
+  const near = [cs.back, cs.fwd].filter(Boolean).sort((x, y) => x.d - y.d)[0];
+  if (!near) return "";
+  if (near.d < 25) return "פינת " + title(near.st);
+  if (cs.back && cs.fwd && cs.back.st.n !== cs.fwd.st.n) {
+    const [from, to] = forward === false ? [cs.fwd, cs.back] : [cs.back, cs.fwd];
+    return "בין " + title(from.st) + " ל" + title(to.st);
+  }
+  return "סמוך ל" + title(near.st);
 }
 
 /* ---------- card ---------- */
@@ -500,11 +645,14 @@ function placePhrase(st, num) {
   return `${PREFIXED.test(st.n) ? "ב" + st.n : "ברחוב " + st.n}${num ? ` ${num}` : ""}, ${city}`;
 }
 
-function showSegment(hit, p, preferBearing) {
+function showSegment(hit, p, preferBearing, given) {
   const { st, seg } = hit;
   highlight.clearLayers();
   L.polyline(seg.c, { color: "#ffd400", weight: 16, opacity: .75, interactive: false }).addTo(highlight);
-  const num = st.hw ? null : nearestNumber(st, p);
+  if (given) L.marker(p, { interactive: false, keyboard: false, icon: L.divIcon({ className: "", html: '<div class="pin"></div>', iconSize: [22, 22], iconAnchor: [11, 11] }) }).addTo(highlight);
+  let num = st.hw ? null : given ? given.num : nearestNumber(st, p);
+  const guessed = !given || !given.exact;
+  const cs = crossStreets(st, seg, p);
   const choices = seg.o ? [seg.d] : [seg.d, (seg.d + 4) % 8];
   let sel = seg.o ? seg.d : null;
   if (!seg.o && preferBearing != null) {
@@ -513,26 +661,40 @@ function showSegment(hit, p, preferBearing) {
   }
   const city = IDX.loc[st.li].n;
   const render = () => {
-    const sub = (st.hw ? "ליד " : "") + city + " · " + (seg.o ? "חד סטרי" : "דו סטרי") + (num ? ` · ליד מס' ${num} (משוער)` : "");
+    const sub = (st.hw ? "ליד " : "") + city + " · " + (seg.o ? "חד סטרי" : "דו סטרי");
     const dirs = el("div", { className: "dirs" });
     for (const d of choices) {
       const b = dirButton(d, { static: !!seg.o, sel: d === sel });
       if (!seg.o) b.onclick = () => { sel = d; render(); };
       dirs.append(b);
     }
-    const kids = [cardHead(title(st), sub), dirs];
+    const kids = [cardHead(title(st), sub)];
+    const cross = crossText(cs, sel == null ? null : sel === seg.d);
+    const report = el("div", { className: "report" });
+    const makeText = () => `${placePhrase(st, num)}${cross ? ", " + cross : ""}, בכיוון נסיעה ${travelText(sel)}`;
+    if (!st.hw) {
+      // House number: from the map when known, always editable by hand.
+      const inp = el("input", { type: "text", inputMode: "numeric", value: num || "", placeholder: "—" });
+      inp.setAttribute("aria-label", "מספר בית");
+      inp.oninput = () => { num = inp.value.trim() || null; if (sel != null) report.textContent = makeText(); };
+      kids.push(el("label", { className: "numrow" }, "מס' בית:", inp,
+        el("small", { textContent: num ? (guessed ? "משוער לפי המפה – אפשר לתקן" : "לפי המפה") : "לא ידוע במפה – אפשר להקליד" })));
+    }
+    if (cross) kids.push(el("div", { className: "cross", textContent: cross }));
+    kids.push(dirs);
     if (sel == null) kids.push(el("div", { className: "note", textContent: "דו סטרי – בחרו לאיזה כיוון נסע הרכב." }));
     else {
-      const text = `${placePhrase(st, num)}, בכיוון נסיעה ${travelText(sel)}`;
+      report.textContent = makeText();
+      const text = () => report.textContent;
       const copy = el("button", { className: "btn primary", type: "button", textContent: "העתקה לדוח" });
-      copy.onclick = () => copyText(text);
+      copy.onclick = () => copyText(text());
       const acts = el("div", { className: "actions" }, copy);
       if (navigator.share) {
         const sh = el("button", { className: "btn", type: "button", textContent: "שיתוף" });
-        sh.onclick = () => navigator.share({ text }).catch(() => {});
+        sh.onclick = () => navigator.share({ text: text() }).catch(() => {});
         acts.append(sh);
       }
-      kids.push(el("div", { className: "report", textContent: text }), acts);
+      kids.push(report, acts);
     }
     kids.push(el("div", { className: "note", textContent: "כיוון לפי המהלך הכללי של הקטע. התמרור בשטח קובע." }));
     card.replaceChildren(...kids);
@@ -541,13 +703,49 @@ function showSegment(hit, p, preferBearing) {
   render();
 }
 
-async function showStreet(li, name) {
+// Put a point in the middle of the map area left free between the search bar and the card.
+function focusOn(ll, z) {
+  map.invalidateSize();
+  const cardH = card.classList.contains("open") ? Math.min(card.offsetHeight, innerHeight * .7) : 0;
+  map.setView(map.unproject(map.project(ll, z).add([0, (cardH - 70) / 2]), z), z);
+}
+// The piece of st nearest to p (metres).
+function nearestPiece(st, p) {
+  let best = null, bd = Infinity;
+  for (const seg of st.s) for (const q of seg.c) { const d = metres(p, q); if (d < bd) { bd = d; best = seg; } }
+  return best;
+}
+// A street can have pieces far apart (same name in two neighborhoods): keep the biggest group.
+function mainPart(st) {
+  const mids = st.s.map(g => along(g.c, 0.5).p), grp = st.s.map((_, i) => i);
+  const root = i => grp[i] === i ? i : (grp[i] = root(grp[i]));
+  for (let i = 0; i < mids.length; i++) for (let j = i + 1; j < mids.length; j++)
+    if (root(i) !== root(j) && metres(mids[i], mids[j]) < 400) grp[root(i)] = root(j);
+  const count = new Map();
+  st.s.forEach((_, i) => count.set(root(i), (count.get(root(i)) || 0) + 1));
+  const big = [...count].sort((a, b) => b[1] - a[1])[0][0];
+  return st.s.filter((_, i) => root(i) === big);
+}
+
+async function showStreet(li, name, num) {
   let rec;
   try { rec = await loadLoc(li); } catch { return toast("אין קליטה – לא ניתן לטעון את היישוב"); }
   const st = rec.streets.find(s => s.n === name);
   if (!st) return;
+  if (num && !st.hw) {
+    const f = findNumber(st, num);
+    if (f) {
+      const seg = nearestPiece(st, f.p);
+      focusOn(L.latLng(f.p), 18);
+      showSegment({ st, seg }, f.p, null, f);
+      focusOn(L.latLng(f.p), 18);   // again, now that the card's height is known
+      return;
+    }
+    toast(`מס' ${num} לא מופיע במפה – לחצו על המקום ברחוב`);
+  }
   highlight.clearLayers();
-  const b = L.latLngBounds(st.s.flatMap(g => g.c));
+  const part = mainPart(st);
+  const b = L.latLngBounds(part.flatMap(g => g.c));
   for (const g of st.s) L.polyline(g.c, { color: "#ffd400", weight: 16, opacity: .75, interactive: false }).addTo(highlight);
   const oneDirs = new Set(st.s.filter(g => g.o).map(g => g.d));
   const twoAxes = new Set(st.s.filter(g => !g.o).map(g => Math.min(g.d, (g.d + 4) % 8)));
@@ -566,7 +764,14 @@ async function showStreet(li, name) {
     el("div", { className: "note", textContent: "לחצו על המקום המדויק ברחוב כדי לקבל כיוון, מספר בית ונוסח לדוח." }),
     dirs);
   card.classList.add("open");
-  map.fitBounds(b, { paddingTopLeft: [30, 90], paddingBottomRight: [30, Math.min(card.offsetHeight, innerHeight * .45) + 20], maxZoom: 18 });
+  map.invalidateSize();
+  const padTL = L.point(30, 90), padBR = L.point(30, Math.min(card.offsetHeight, innerHeight * .45) + 20);
+  // Close enough to see the colors; a long street is shown around its middle.
+  if (map.getBoundsZoom(b, false, padTL.add(padBR)) >= 15) map.fitBounds(b, { paddingTopLeft: padTL, paddingBottomRight: padBR, maxZoom: 18 });
+  else {
+    const mid = b.getCenter(), seg = nearestPiece({ s: part }, [mid.lat, mid.lng]);
+    focusOn(L.latLng(along(seg.c, 0.5).p), 15);
+  }
 }
 
 // Nearest loaded segment within maxPx of a point.
