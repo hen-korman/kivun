@@ -339,7 +339,7 @@ function roseSvg(size, labels) {
     s += `<path d="M0,0 L${r * Math.cos(a0)},${r * Math.sin(a0)} A${r},${r} 0 0 1 ${r * Math.cos(a1)},${r * Math.sin(a1)} Z" fill="${COLOR[i]}" stroke="#fff" stroke-width="3"/>`;
     if (labels) {
       // Labels start just outside the wheel: right side anchored at their start, left side at their end.
-      const am = (i * 45 - 90) * Math.PI / 180, lr = i % 4 === 0 ? 76 : 68;
+      const am = (i * 45 - 90) * Math.PI / 180, lr = i % 4 === 0 ? 76 : i % 2 ? 72 : 68;
       const anchor = i === 0 || i === 4 ? "middle" : i < 4 ? "start" : "end";
       s += `<text x="${lr * Math.cos(am)}" y="${lr * Math.sin(am) + 5}" text-anchor="${anchor}" font-size="${i % 2 ? 13 : 16}" font-weight="700" fill="${COLOR[i]}">${DIR[i].adv}</text>`;
     }
