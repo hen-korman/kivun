@@ -162,14 +162,14 @@
 
   /* Opening animation: a police car drives into the junction, the 8 direction arrows open around it */
   #splash { position: fixed; inset: 0; z-index: 2000; background: #2b3442; color: #fff; display: flex; flex-direction: column;
-    align-items: center; justify-content: center; gap: 18px; animation: splashOut .4s ease 1.9s forwards; cursor: pointer; }
+    align-items: center; justify-content: center; gap: 18px; animation: splashOut .5s ease 3.3s forwards; cursor: pointer; }
   #splash svg { width: min(62vw, 250px); height: auto; overflow: visible; }
   #splash .road { fill: #4a5566; }
   #splash .lane { stroke: #fff; stroke-width: 2.2; stroke-dasharray: 7 7; opacity: .55; }
-  #splash .scar { animation: carIn .75s cubic-bezier(.2,.7,.3,1) both; }
-  #splash .sa { transform-box: fill-box; transform-origin: center; animation: arrowPop .32s cubic-bezier(.3,1.6,.5,1) both; }
-  #splash h1 { margin: 0; font-size: 30px; letter-spacing: .5px; animation: fadeUp .45s ease .95s both; }
-  #splash p { margin: -10px 0 0; font-size: 15px; color: #c5cfdb; animation: fadeUp .45s ease 1.1s both; }
+  #splash .scar { animation: carIn 1.2s cubic-bezier(.2,.7,.3,1) .15s both; }
+  #splash .sa { transform-box: fill-box; transform-origin: center; animation: arrowPop .4s cubic-bezier(.3,1.6,.5,1) both; }
+  #splash h1 { margin: 0; font-size: 30px; letter-spacing: .5px; animation: fadeUp .6s ease 2s both; }
+  #splash p { margin: -10px 0 0; font-size: 15px; color: #c5cfdb; animation: fadeUp .6s ease 2.25s both; }
   @keyframes carIn { from { transform: translateY(150px); } to { transform: none; } }
   @keyframes arrowPop { from { transform: scale(0); opacity: 0; } to { transform: none; opacity: 1; } }
   @keyframes fadeUp { from { transform: translateY(10px); opacity: 0; } to { transform: none; opacity: 1; } }
@@ -215,13 +215,13 @@
     // Night-mode direction colors (they read well on the dark background), clockwise from north.
     var col = ["#3ccf6e", "#2cc6d3", "#c8915a", "#ffa040", "#ff5c5c", "#e46ad0", "#5aa2ff", "#a98bff"], g = "";
     for (var i = 0; i < 8; i++)
-      g += '<g transform="rotate(' + i * 45 + ') translate(0,-92)"><g class="sa" style="animation-delay:' + (0.55 + i * 0.05).toFixed(2) + 's">' +
+      g += '<g transform="rotate(' + i * 45 + ') translate(0,-92)"><g class="sa" style="animation-delay:' + (1.2 + i * 0.1).toFixed(2) + 's">' +
         '<path d="M0,-12 L10,8 L0,3 L-10,8 Z" fill="' + col[i] + '" stroke="#2b3442" stroke-width="2" stroke-linejoin="round"/></g></g>';
     document.getElementById("splashArrows").innerHTML = g;
     var splash = document.getElementById("splash"), gone = function () { if (splash) { splash.remove(); splash = null; } };
     splash.addEventListener("click", gone);           // tap to skip
     splash.addEventListener("animationend", function (e) { if (e.target === splash) gone(); });
-    setTimeout(gone, 3000);                           // in case animations don't run
+    setTimeout(gone, 4500);                           // in case animations don't run
   })();
 </script>
 <div id="map"></div>
