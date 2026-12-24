@@ -707,7 +707,7 @@ function showSegment(hit, p, preferBearing, given) {
 function focusOn(ll, z) {
   map.invalidateSize();
   const cardH = card.classList.contains("open") ? Math.min(card.offsetHeight, innerHeight * .7) : 0;
-  map.setView(map.unproject(map.project(ll, z).add([0, (cardH - 70) / 2]), z), z);
+  map.setView(map.unproject(map.project(ll, z).add([0, (cardH - 70) / 2]), z), z, { animate: false });
 }
 // The piece of st nearest to p (metres).
 function nearestPiece(st, p) {
