@@ -98,6 +98,27 @@
     background: var(--bg); color: var(--fg); text-align: center; }
   .numrow small { color: var(--muted); font-size: 13px; }
   .cross { margin-top: 10px; font-size: 16px; }
+  .timerow { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; margin-top: 10px; font-size: 15px; }
+  .timerow input[type=date], .timerow input[type=time] { font: inherit; font-size: 16px; padding: 6px 8px; border-radius: 10px;
+    border: 1px solid var(--line); background: var(--bg); color: var(--fg); }
+  .timerow input[type=checkbox] { width: 20px; height: 20px; margin: 0; }
+  .timerow input:disabled { opacity: .45; }
+  .dir.against { border-style: dashed; }
+  .dir.against.sel { border-color: #d92323; background: color-mix(in srgb, #d92323 12%, var(--bg)); }
+  #routeBtn { position: fixed; right: 12px; bottom: calc(env(safe-area-inset-bottom) + 30px); z-index: 900; padding: 12px 16px;
+    border-radius: 26px; font-weight: 700; display: none; }
+  #routeBtn.on { display: block; }
+  .steps { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; }
+  .steps li { display: flex; align-items: center; gap: 8px; background: var(--chip); border-radius: 10px; padding: 8px 10px; font-size: 15px; }
+  .steps li .no { flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--fg); color: var(--bg); font-weight: 700;
+    display: grid; place-items: center; font-size: 13px; }
+  .steps li span { flex: 1; }
+  .steps li button { border: 0; background: none; color: var(--muted); font-size: 18px; padding: 2px 6px; cursor: pointer; }
+  textarea.report { width: 100%; font: inherit; font-size: 17px; resize: vertical; min-height: 120px; display: block; }
+  .stepno { width: 26px; height: 26px; border-radius: 50%; background: #16202c; color: #fff; border: 2px solid #fff; font: 700 13px/22px system-ui, sans-serif;
+    text-align: center; box-shadow: 0 1px 4px #0007; }
+  .preview-tag { position: fixed; top: calc(env(safe-area-inset-top) + 66px); right: 12px; z-index: 950; background: #e07800; color: #fff;
+    font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 10px; pointer-events: none; }
   .report { margin-top: 12px; padding: 12px; border-radius: 12px; background: var(--report-bg); border: 1px solid var(--report-line);
     font-size: 17px; line-height: 1.45; color: var(--report-fg); }
   .actions { display: flex; gap: 8px; margin-top: 10px; }
@@ -158,6 +179,8 @@
 </div>
 
 <button id="legendBtn" class="btn" aria-label="מקרא"></button>
+<button id="routeBtn" class="btn primary" type="button"></button>
+<div class="preview-tag">גרסת ניסיון</div>
 <div id="legend">
   <h3>צבע לפי כיוון הנסיעה</h3>
   <div id="legendRose"></div>
@@ -613,14 +636,35 @@ function crossText(cs, forward) {
   return "סמוך ל" + title(near.st);
 }
 
+/* ---------- date and time for the report ---------- */
+const pad2 = n => String(n).padStart(2, "0");
+const nowStamp = () => { const d = new Date(); return { date: `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`, time: `${pad2(d.getHours())}:${pad2(d.getMinutes())}` }; };
+// "בתאריך 24.12.2026 בשעה 07:41, " (empty when switched off)
+function timeText(t) {
+  if (!t || store.get("withTime") === false) return "";
+  const [y, m, d] = t.date.split("-");
+  return (t.date ? `בתאריך ${d}.${m}.${y} ` : "") + (t.time ? `בשעה ${t.time}` : "") + ", ";
+}
+// Row with an on/off box and editable date + time; onChange() after every edit.
+function timeRow(t, onChange) {
+  const on = el("input", { type: "checkbox", checked: store.get("withTime") !== false });
+  const date = el("input", { type: "date", value: t.date }), time = el("input", { type: "time", value: t.time });
+  const sync = () => { date.disabled = time.disabled = !on.checked; };
+  on.onchange = () => { store.set("withTime", on.checked); sync(); onChange(); };
+  date.oninput = () => { t.date = date.value; onChange(); };
+  time.oninput = () => { t.time = time.value; onChange(); };
+  sync();
+  return el("div", { className: "timerow" }, el("label", { style: "display:flex;align-items:center;gap:6px" }, on, "תאריך ושעה"), date, time);
+}
+
 /* ---------- card ---------- */
 const card = $("card");
 function closeCard() { card.classList.remove("open"); highlight.clearLayers(); }
 function dirButton(d, opts = {}) {
-  const b = el(opts.static ? "div" : "button", { className: "dir" + (opts.static ? " static" : "") + (opts.sel ? " sel" : "") });
+  const b = el(opts.static ? "div" : "button", { className: "dir" + (opts.static ? " static" : "") + (opts.sel ? " sel" : "") + (opts.against ? " against" : "") });
   if (!opts.static) b.type = "button";
-  const ic = el("span", { className: "arr" }); ic.innerHTML = arrowSvg(COLOR[d], d * 45, 34);
-  b.append(ic, el("span", {}, travelText(d), el("small", { textContent: "נסיעה " + DIR[d].adv })));
+  const ic = el("span", { className: "arr" }); ic.innerHTML = arrowSvg(opts.against ? "#d92323" : COLOR[d], d * 45, 34);
+  b.append(ic, el("span", {}, travelText(d), el("small", { textContent: opts.against ? "⛔ נגד כיוון התנועה" : "נסיעה " + DIR[d].adv })));
   return b;
 }
 function cardHead(title, sub) {
@@ -646,6 +690,7 @@ function placePhrase(st, num) {
 }
 
 function showSegment(hit, p, preferBearing, given) {
+  const stamp = nowStamp();
   const { st, seg } = hit;
   highlight.clearLayers();
   L.polyline(seg.c, { color: "#ffd400", weight: 16, opacity: .75, interactive: false }).addTo(highlight);
@@ -653,25 +698,27 @@ function showSegment(hit, p, preferBearing, given) {
   let num = st.hw ? null : given ? given.num : nearestNumber(st, p);
   const guessed = !given || !given.exact;
   const cs = crossStreets(st, seg, p);
-  const choices = seg.o ? [seg.d] : [seg.d, (seg.d + 4) % 8];
+  const back = (seg.d + 4) % 8, choices = [seg.d, back];
   let sel = seg.o ? seg.d : null;
-  if (!seg.o && preferBearing != null) {
+  if (preferBearing != null) {
     const diff = Math.abs(((preferBearing - seg.d * 45) % 360 + 540) % 360 - 180);
-    sel = diff > 90 ? seg.d : choices[1];
+    sel = diff > 90 ? back : seg.d;
   }
+  const against = () => seg.o && sel === back;
   const city = IDX.loc[st.li].n;
   const render = () => {
     const sub = (st.hw ? "ליד " : "") + city + " · " + (seg.o ? "חד סטרי" : "דו סטרי");
     const dirs = el("div", { className: "dirs" });
     for (const d of choices) {
-      const b = dirButton(d, { static: !!seg.o, sel: d === sel });
-      if (!seg.o) b.onclick = () => { sel = d; render(); };
+      const b = dirButton(d, { sel: d === sel, against: seg.o && d === back });
+      b.onclick = () => { sel = d; render(); };
       dirs.append(b);
     }
     const kids = [cardHead(title(st), sub)];
     const cross = crossText(cs, sel == null ? null : sel === seg.d);
     const report = el("div", { className: "report" });
-    const makeText = () => `${placePhrase(st, num)}${cross ? ", " + cross : ""}, בכיוון נסיעה ${travelText(sel)}`;
+    const makeText = () => `${timeText(stamp)}${placePhrase(st, num)}${cross ? ", " + cross : ""}, בכיוון נסיעה ${travelText(sel)}` +
+      (against() ? ", בניגוד לכיוון התנועה (רחוב חד סטרי)" : "");
     if (!st.hw) {
       // House number: from the map when known, always editable by hand.
       const inp = el("input", { type: "text", inputMode: "numeric", value: num || "", placeholder: "—" });
@@ -684,6 +731,7 @@ function showSegment(hit, p, preferBearing, given) {
     kids.push(dirs);
     if (sel == null) kids.push(el("div", { className: "note", textContent: "דו סטרי – בחרו לאיזה כיוון נסע הרכב." }));
     else {
+      kids.push(timeRow(stamp, () => { report.textContent = makeText(); }));
       report.textContent = makeText();
       const text = () => report.textContent;
       const copy = el("button", { className: "btn primary", type: "button", textContent: "העתקה לדוח" });
@@ -694,14 +742,102 @@ function showSegment(hit, p, preferBearing, given) {
         sh.onclick = () => navigator.share({ text: text() }).catch(() => {});
         acts.append(sh);
       }
+      const add = el("button", { className: "btn", type: "button", textContent: "➕ למסלול" });
+      add.onclick = () => {
+        const fwd = sel === seg.d, c = seg.c;
+        addStep({ n: st.n, t: title(st), hw: st.hw, city, d: sel, against: against(), num: st.hw ? null : num, cross,
+          b: (bearing(c[0], c[c.length - 1]) + (fwd ? 0 : 180)) % 360, p, time: stamp });
+        closeCard();
+      };
+      acts.append(add);
       kids.push(report, acts);
     }
-    kids.push(el("div", { className: "note", textContent: "כיוון לפי המהלך הכללי של הקטע. התמרור בשטח קובע." }));
+    kids.push(el("div", { className: "note", textContent: (seg.o ? "חד סטרי: הכיוון המותר מסומן ראשון. " : "") + "כיוון לפי המהלך הכללי של הקטע. התמרור בשטח קובע." }));
     card.replaceChildren(...kids);
     card.classList.add("open");
   };
   render();
 }
+
+/* ---------- route: several streets in order -> one paragraph ---------- */
+let route = store.get("route") || [];
+const routeLayer = L.layerGroup().addTo(map);
+function saveRoute() {
+  store.set("route", route);
+  const b = $("routeBtn");
+  b.textContent = `🧭 מסלול (${route.length})`;
+  b.classList.toggle("on", route.length > 0);
+  routeLayer.clearLayers();
+  route.forEach((s, i) => L.marker(s.p, { interactive: false, keyboard: false,
+    icon: L.divIcon({ className: "", html: `<div class="stepno">${i + 1}</div>`, iconSize: [26, 26], iconAnchor: [13, 13] }) }).addTo(routeLayer));
+}
+function addStep(step) {
+  route.push(step);
+  saveRoute();
+  toast(route.length === 1 ? "נוסף למסלול. לחצו על הרחוב הבא שבו נסע." : `נוסף למסלול (${route.length})`);
+}
+// Turn between two travel bearings.
+function turnWord(b1, b2) {
+  const t = ((b2 - b1) % 360 + 540) % 360 - 180;
+  if (Math.abs(t) > 150) return "uturn";
+  if (t > 35) return "ימינה";
+  if (t < -35) return "שמאלה";
+  return "straight";
+}
+function routeText(time) {
+  let out = timeText(time), prev = null;
+  for (const s of route) {
+    const dir = travelText(s.d) + (s.against ? " בניגוד לכיוון התנועה" : "");
+    if (!prev) {
+      out += `נסע ב${s.t}${s.num ? " " + s.num : ""}, ${s.hw ? "ליד " : ""}${s.city}${s.cross ? ", " + s.cross : ""}, ${dir}`;
+    } else if (s.n === prev.n && s.city === prev.city) {
+      if (s.d !== prev.d || s.against !== prev.against) out += `, המשיך ב${s.t} ${dir}`;
+    } else {
+      const turn = turnWord(prev.b, s.b), city = s.city !== prev.city ? `, ${s.hw ? "ליד " : ""}${s.city}` : "";
+      if (turn === "uturn") out += `, ביצע פניית פרסה ונסע ב${s.t}${city} ${dir}`;
+      else if (turn === "straight") out += `, המשיך ישר ל${s.t}${city} ונסע ${dir}`;
+      else out += `, פנה ${turn} ל${s.t}${city} ונסע ${dir}`;
+    }
+    prev = s;
+  }
+  return out + ".";
+}
+function showRoute() {
+  highlight.clearLayers();
+  const time = route[0].time || nowStamp();
+  const close = el("button", { className: "btn", id: "close", type: "button", textContent: "✕", ariaLabel: "סגירה" });
+  close.onclick = closeCard;
+  const list = el("ol", { className: "steps" });
+  route.forEach((s, i) => {
+    const del = el("button", { type: "button", textContent: "✕", ariaLabel: "הסרה" });
+    del.onclick = () => { route.splice(i, 1); saveRoute(); route.length ? showRoute() : closeCard(); };
+    list.append(el("li", {}, el("div", { className: "no", textContent: i + 1 }),
+      el("span", { textContent: `${s.t} · ${travelText(s.d)}${s.against ? " ⛔" : ""}` }), del));
+  });
+  const text = el("textarea", { className: "report", value: routeText(time) });
+  text.setAttribute("aria-label", "נוסח המסלול לדוח");
+  const tr = timeRow(time, () => { route[0].time = time; store.set("route", route); text.value = routeText(time); });
+  const copy = el("button", { className: "btn primary", type: "button", textContent: "העתקה לדוח" });
+  copy.onclick = () => copyText(text.value);
+  const acts = el("div", { className: "actions" }, copy);
+  if (navigator.share) {
+    const sh = el("button", { className: "btn", type: "button", textContent: "שיתוף" });
+    sh.onclick = () => navigator.share({ text: text.value }).catch(() => {});
+    acts.append(sh);
+  }
+  const clear = el("button", { className: "btn", type: "button", textContent: "מסלול חדש" });
+  clear.onclick = () => { route = []; saveRoute(); closeCard(); toast("המסלול נמחק"); };
+  acts.append(clear);
+  card.replaceChildren(
+    el("div", { className: "head" }, el("div", { style: "flex:1" }, el("h2", { textContent: "מסלול נסיעה" }),
+      el("div", { className: "sub", textContent: "הרחובות לפי הסדר. אפשר לערוך את הנוסח לפני ההעתקה." })), close),
+    list, tr, text, acts,
+    el("div", { className: "note", textContent: "כדי להוסיף רחוב: לחצו עליו במפה, בחרו כיוון ואז \"➕ למסלול\"." }));
+  card.classList.add("open");
+  if (route.length) map.fitBounds(L.latLngBounds(route.map(s => s.p)), { paddingTopLeft: [40, 100], paddingBottomRight: [40, Math.min(card.offsetHeight, innerHeight * .6) + 30], maxZoom: 17 });
+}
+$("routeBtn").onclick = () => card.classList.contains("open") && card.querySelector(".steps") ? closeCard() : showRoute();
+saveRoute();
 
 // Put a point in the middle of the map area left free between the search bar and the card.
 function focusOn(ll, z) {
