@@ -1,4 +1,4 @@
-# כיוון לדוח
+# כיוון נסיעה
 
 A phone web app: a street map colored by direction of travel (8 directions), covering the Tel Aviv District,
 the Central District and Judea & Samaria (Israeli localities). Search a street or road, or tap a spot / press 📍,
