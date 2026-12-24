@@ -332,14 +332,16 @@ function drawArrows() {
 /* ---------- legend + offline ---------- */
 function roseSvg(size, labels) {
   // With labels the box is wider than tall, so the east / west words are not cut off.
-  const box = labels ? `width="100%" height="${size}" viewBox="-122 -100 244 200"` : `width="${size}" height="${size}" viewBox="-100 -100 200 200"`;
-  let s = `<svg ${box} aria-hidden="true" style="display:block">`;
+  const box = labels ? `width="100%" height="${size}" viewBox="-140 -92 280 184"` : `width="${size}" height="${size}" viewBox="-100 -100 200 200"`;
+  let s = `<svg ${box} aria-hidden="true" style="display:block;direction:ltr">`;
   for (let i = 0; i < 8; i++) {
     const a0 = (i * 45 - 22.5 - 90) * Math.PI / 180, a1 = (i * 45 + 22.5 - 90) * Math.PI / 180, r = labels ? 62 : 96;
     s += `<path d="M0,0 L${r * Math.cos(a0)},${r * Math.sin(a0)} A${r},${r} 0 0 1 ${r * Math.cos(a1)},${r * Math.sin(a1)} Z" fill="${COLOR[i]}" stroke="#fff" stroke-width="3"/>`;
     if (labels) {
-      const am = (i * 45 - 90) * Math.PI / 180, lr = i % 2 ? 84 : 80;
-      s += `<text x="${lr * Math.cos(am)}" y="${lr * Math.sin(am) + 5}" text-anchor="middle" font-size="${i % 2 ? 13 : 16}" font-weight="700" fill="${COLOR[i]}">${DIR[i].adv}</text>`;
+      // Labels start just outside the wheel: right side anchored at their start, left side at their end.
+      const am = (i * 45 - 90) * Math.PI / 180, lr = i % 4 === 0 ? 76 : 68;
+      const anchor = i === 0 || i === 4 ? "middle" : i < 4 ? "start" : "end";
+      s += `<text x="${lr * Math.cos(am)}" y="${lr * Math.sin(am) + 5}" text-anchor="${anchor}" font-size="${i % 2 ? 13 : 16}" font-weight="700" fill="${COLOR[i]}">${DIR[i].adv}</text>`;
     }
   }
   if (!labels) s += `<path d="M0,-70 L18,-30 L-18,-30 Z" fill="#fff"/><text x="0" y="12" text-anchor="middle" font-size="44" font-weight="800" fill="#fff">צ</text>`;
