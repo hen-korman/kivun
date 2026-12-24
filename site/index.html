@@ -160,6 +160,24 @@
   #welcome .actions .btn { padding: 14px 10px; font-size: 17px; }
   #help { width: 100%; margin-top: 8px; padding: 11px; box-shadow: none; background: var(--chip); font-weight: 600; white-space: normal; }
 
+  /* Opening animation: a police car drives into the junction, the 8 direction arrows open around it */
+  #splash { position: fixed; inset: 0; z-index: 2000; background: #2b3442; color: #fff; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 18px; animation: splashOut .4s ease 1.9s forwards; cursor: pointer; }
+  #splash svg { width: min(62vw, 250px); height: auto; overflow: visible; }
+  #splash .road { fill: #4a5566; }
+  #splash .lane { stroke: #fff; stroke-width: 2.2; stroke-dasharray: 7 7; opacity: .55; }
+  #splash .scar { animation: carIn .75s cubic-bezier(.2,.7,.3,1) both; }
+  #splash .sa { transform-box: fill-box; transform-origin: center; animation: arrowPop .32s cubic-bezier(.3,1.6,.5,1) both; }
+  #splash h1 { margin: 0; font-size: 30px; letter-spacing: .5px; animation: fadeUp .45s ease .95s both; }
+  #splash p { margin: -10px 0 0; font-size: 15px; color: #c5cfdb; animation: fadeUp .45s ease 1.1s both; }
+  @keyframes carIn { from { transform: translateY(150px); } to { transform: none; } }
+  @keyframes arrowPop { from { transform: scale(0); opacity: 0; } to { transform: none; opacity: 1; } }
+  @keyframes fadeUp { from { transform: translateY(10px); opacity: 0; } to { transform: none; opacity: 1; } }
+  @keyframes splashOut { to { opacity: 0; visibility: hidden; } }
+  @media (prefers-reduced-motion: reduce) {
+    #splash, #splash * { animation-duration: .01s !important; animation-delay: 0s !important; }
+    #splash { animation: splashOut .3s ease .6s forwards !important; }
+  }
   .leaflet-container { font-family: inherit; }
   .arrow-icon { pointer-events: none; }
   .gps-dot { width: 18px; height: 18px; border-radius: 50%; background: #1e88ff; border: 3px solid #fff; box-shadow: 0 0 0 2px #1e88ff55, 0 1px 4px #0006; }
@@ -180,6 +198,32 @@
 </style>
 </head>
 <body>
+<div id="splash" aria-hidden="true">
+  <svg viewBox="-120 -120 240 240">
+    <rect class="road" x="-22" y="-120" width="44" height="240" rx="6"/>
+    <rect class="road" x="-120" y="-22" width="240" height="44" rx="6"/>
+    <line class="lane" x1="0" y1="-120" x2="0" y2="-26"/><line class="lane" x1="0" y1="26" x2="0" y2="120"/>
+    <line class="lane" x1="-120" y1="0" x2="-26" y2="0"/><line class="lane" x1="26" y1="0" x2="120" y2="0"/>
+    <g id="splashArrows"></g>
+    <g class="scar"><g transform="scale(1.25)" id="splashCar"></g></g>
+  </svg>
+  <h1>כיוון לדוח</h1>
+  <p>רחוב, מספר בית וכיוון נסיעה – מוכן לדוח</p>
+</div>
+<script>
+  (function () {
+    // Night-mode direction colors (they read well on the dark background), clockwise from north.
+    var col = ["#3ccf6e", "#2cc6d3", "#c8915a", "#ffa040", "#ff5c5c", "#e46ad0", "#5aa2ff", "#a98bff"], g = "";
+    for (var i = 0; i < 8; i++)
+      g += '<g transform="rotate(' + i * 45 + ') translate(0,-92)"><g class="sa" style="animation-delay:' + (0.55 + i * 0.05).toFixed(2) + 's">' +
+        '<path d="M0,-12 L10,8 L0,3 L-10,8 Z" fill="' + col[i] + '" stroke="#2b3442" stroke-width="2" stroke-linejoin="round"/></g></g>';
+    document.getElementById("splashArrows").innerHTML = g;
+    var splash = document.getElementById("splash"), gone = function () { if (splash) { splash.remove(); splash = null; } };
+    splash.addEventListener("click", gone);           // tap to skip
+    splash.addEventListener("animationend", function (e) { if (e.target === splash) gone(); });
+    setTimeout(gone, 3000);                           // in case animations don't run
+  })();
+</script>
 <div id="map"></div>
 
 <div id="top">
@@ -198,6 +242,7 @@
 </div>
 
 <button id="legendBtn" class="btn" aria-label="מקרא"></button>
+<div class="preview-tag">גרסת ניסיון</div>
 <button id="routeBtn" class="btn primary" type="button"></button>
 <div id="legend">
   <h3>צבע לפי כיוון הנסיעה</h3>
@@ -816,6 +861,7 @@ const CAR_SVG = `<svg viewBox="-17 -25 34 50" width="34" height="50" aria-hidden
   <rect x="-9" y="-21" width="5" height="2.5" rx="1" fill="#ffe680"/><rect x="4" y="-21" width="5" height="2.5" rx="1" fill="#ffe680"/>
 </svg>`;
 // The point on a piece of street closest to p, and the street's bearing there.
+{ const sc = document.getElementById("splashCar"); if (sc) sc.innerHTML = CAR_SVG.replace(/^<svg[^>]*>|<\/svg>$/g, ""); }
 function snapToPiece(c, p) {
   const pp = map.latLngToLayerPoint(p);
   let best = null, bd = Infinity, bi = 0;
