@@ -791,10 +791,12 @@ function routeText(time) {
     if (!prev) {
       out += `נסע ב${s.t}${s.num ? " " + s.num : ""}, ${s.hw ? "ליד " : ""}${s.city}${s.cross ? ", " + s.cross : ""}, ${dir}`;
     } else if (s.n === prev.n && s.city === prev.city) {
-      if (s.d !== prev.d || s.against !== prev.against) out += `, המשיך ב${s.t} ${dir}`;
+      if (turnWord(prev.b, s.b) === "uturn") out += `, ביצע פניית פרסה ונסע ${dir}`;
+      else if (s.d !== prev.d || s.against !== prev.against) out += `, המשיך ב${s.t} ${dir}`;
     } else {
       const turn = turnWord(prev.b, s.b), city = s.city !== prev.city ? `, ${s.hw ? "ליד " : ""}${s.city}` : "";
-      if (turn === "uturn") out += `, ביצע פניית פרסה ונסע ב${s.t}${city} ${dir}`;
+      // Far apart (a street was skipped) or facing back: no turn word, just where it went next.
+      if (turn === "uturn" || metres(prev.p, s.p) > 400) out += `, ומשם נסע ב${s.t}${city} ${dir}`;
       else if (turn === "straight") out += `, המשיך ישר ל${s.t}${city} ונסע ${dir}`;
       else out += `, פנה ${turn} ל${s.t}${city} ונסע ${dir}`;
     }
