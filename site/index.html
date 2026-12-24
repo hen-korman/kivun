@@ -53,6 +53,20 @@
     box-shadow: var(--shadow); cursor: pointer; white-space: nowrap; }
   .btn.primary { background: var(--accent); color: #fff; }
   #gps, #theme { min-width: 52px; font-size: 22px; }
+  #jrow { pointer-events: auto; display: flex; gap: 8px; margin-top: 6px; align-items: center; }
+  #jbtn { font-size: 15px; padding: 7px 12px; border-radius: 18px; display: none; }
+  #jbtn.on { display: block; }
+  #q2 { flex: 1; min-width: 0; font-size: 17px; padding: 10px 14px; border-radius: 12px; border: 1px solid var(--line);
+    background: var(--bg); color: var(--fg); box-shadow: var(--shadow); outline: none; display: none; }
+  #q2.on { display: block; }
+  #q2:focus { border-color: var(--accent); }
+  #jclose { display: none; min-width: 44px; height: 44px; font-size: 18px; }
+  #jclose.on { display: block; }
+  .onst { display: flex; gap: 8px; margin-top: 12px; align-items: center; flex-wrap: wrap; font-size: 15px; }
+  .onst button { font: inherit; font-size: 16px; padding: 8px 12px; border-radius: 10px; border: 2px solid var(--line); background: var(--bg); color: var(--fg); cursor: pointer; }
+  .onst button.sel { border-color: var(--fg); background: var(--chip); font-weight: 700; }
+  .preview-tag { position: fixed; top: calc(env(safe-area-inset-top) + 66px); right: 12px; z-index: 950; background: #e07800; color: #fff;
+    font-size: 12px; font-weight: 700; padding: 3px 9px; border-radius: 10px; pointer-events: none; }
   #results { pointer-events: auto; margin-top: 6px; background: var(--bg); border-radius: 12px; box-shadow: var(--shadow);
     max-height: 55vh; max-height: 55dvh; overflow-y: auto; display: none; }
   #results button { display: block; width: 100%; text-align: right; font: inherit; font-size: 18px; padding: 12px 16px;
@@ -174,11 +188,17 @@
     <button id="theme" class="btn" type="button"></button>
     <button id="gps" class="btn" title="איפה אני" aria-label="איפה אני">📍</button>
   </div>
+  <div id="jrow">
+    <button id="jbtn" class="btn" type="button">🔀 צומת</button>
+    <input id="q2" type="search" placeholder="רחוב חוצה (פינת…)" autocomplete="off" enterkeyhint="search" aria-label="רחוב חוצה">
+    <button id="jclose" class="btn" type="button" aria-label="סגירת צומת">✕</button>
+  </div>
   <div id="results" role="listbox"></div>
   <div id="hint">התקרבו במפה כדי לראות כיווני נסיעה</div>
 </div>
 
 <button id="legendBtn" class="btn" aria-label="מקרא"></button>
+<div class="preview-tag">גרסת ניסיון</div>
 <button id="routeBtn" class="btn primary" type="button"></button>
 <div id="legend">
   <h3>צבע לפי כיוון הנסיעה</h3>
@@ -517,12 +537,65 @@ function searchStreets(q) {
   }
   return out.sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(0, 25).map(x => x[2]);
 }
-const qEl = $("q"), resEl = $("results");
+const qEl = $("q"), q2El = $("q2"), resEl = $("results");
+// "ויצמן/כצנלסון", "ויצמן פינת כצנלסון", or the second search line -> [street, cross street]
+function junctionQuery() {
+  if (q2El.classList.contains("on") && q2El.value.trim()) return [qEl.value, q2El.value];
+  const m = qEl.value.split(/\s*[\/\\&]\s*|\s+פינת\s+/);
+  return m.length === 2 && m[0].trim() && m[1].trim() ? m : null;
+}
+// Pairs of streets with these names in the same locality (whether they really meet is checked on pick).
+function searchJunction(a, b) {
+  const A = searchStreets(norm(a)).slice(0, 12), out = [];
+  for (const ea of A) {
+    const eb = searchStreets(norm(b)).find(e => e.li === ea.li && e.n !== ea.n);
+    if (eb && !out.some(o => o.a.li === ea.li && o.a.n === ea.n)) out.push({ a: ea, b: eb });
+    if (out.length >= 10) break;
+  }
+  return out;
+}
+// Points where two streets share a node, grouped (a roundabout or wide junction counts once).
+function meetingPoints(sa, sb) {
+  const keys = new Set(sb.s.flatMap(g => g.c.map(q => q[0] + "," + q[1])));
+  const pts = [];
+  for (const g of sa.s) for (const q of g.c) if (keys.has(q[0] + "," + q[1]) && !pts.some(x => metres(x, q) < 60)) pts.push(q);
+  return pts;
+}
+// The piece of a street that passes through point q.
+const pieceAt = (st, q) => st.s.find(g => g.c.some(x => x[0] === q[0] && x[1] === q[1])) || nearestPiece(st, q);
+async function pickJunction(j) {
+  qEl.value = j.a.n; if (q2El.classList.contains("on")) q2El.value = j.b.n; else qEl.value = j.a.n + " / " + j.b.n;
+  resEl.style.display = "none"; qEl.blur(); q2El.blur();
+  let rec;
+  try { rec = await loadLoc(j.a.li); } catch { return toast("אין קליטה – לא ניתן לטעון את היישוב"); }
+  const sa = rec.streets.find(s => s.n === j.a.n), sb = rec.streets.find(s => s.n === j.b.n);
+  const pts = meetingPoints(sa, sb);
+  if (!pts.length) { toast("הרחובות לא נפגשים במפה – מציג את " + title(sa)); return showStreet(j.a.li, j.a.n); }
+  const go = i => {
+    const q = pts[i];
+    showSegment({ st: sa, seg: pieceAt(sa, q) }, q, null, null, { other: sb, more: pts.length > 1 ? { i, n: pts.length, go } : null });
+    focusOn(L.latLng(q), 18);
+  };
+  go(0);
+}
 function pick(e) { qEl.value = e.n + (e.num ? " " + e.num : ""); resEl.style.display = "none"; qEl.blur(); showStreet(e.li, e.n, e.num); }
 function renderResults() {
   if (!IDX) return;
   resEl.replaceChildren();
+  $("jbtn").classList.toggle("on", !q2El.classList.contains("on") && (document.activeElement === qEl || !!qEl.value.trim()));
   if (!qEl.value.trim()) { resEl.style.display = "none"; return; }
+  const jq = junctionQuery();
+  if (jq) {
+    const pairs = searchJunction(jq[0], jq[1]);
+    if (!pairs.length) resEl.append(el("div", { className: "empty", textContent: "לא נמצא צומת כזה. בדקו את שמות הרחובות." }));
+    for (const j of pairs) {
+      const b = el("button", { type: "button" }, "🔀 " + j.a.n + " / " + j.b.n + " ", el("span", { className: "city", textContent: "· " + IDX.loc[j.a.li].n }));
+      b.onclick = () => pickJunction(j);
+      resEl.append(b);
+    }
+    resEl.style.display = "block";
+    return;
+  }
   const list = search(qEl.value);
   if (!list.length) resEl.append(el("div", { className: "empty", textContent: "לא נמצא. אפשר לנסות חלק מהשם, למשל \"ז'בו\"." }));
   for (const e of list) {
@@ -536,7 +609,28 @@ function renderResults() {
 }
 qEl.addEventListener("input", renderResults);
 qEl.addEventListener("focus", renderResults);
-qEl.addEventListener("keydown", e => { if (e.key === "Enter") { const r = search(qEl.value); if (r[0]) pick(r[0]); } });
+const enterPick = e => {
+  if (e.key !== "Enter") return;
+  const jq = junctionQuery();
+  if (jq) { const r = searchJunction(jq[0], jq[1]); if (r[0]) pickJunction(r[0]); return; }
+  const r = search(qEl.value); if (r[0]) pick(r[0]);
+};
+qEl.addEventListener("keydown", enterPick);
+q2El.addEventListener("keydown", enterPick);
+q2El.addEventListener("input", renderResults);
+qEl.addEventListener("blur", () => setTimeout(() => $("jbtn").classList.toggle("on", !q2El.classList.contains("on") && !!qEl.value.trim()), 200));
+// Second search line for the cross street.
+$("jbtn").onclick = () => {
+  for (const id of ["q2", "jclose"]) $(id).classList.add("on");
+  $("jbtn").classList.remove("on");
+  q2El.focus();
+  renderResults();
+};
+$("jclose").onclick = () => {
+  q2El.value = "";
+  for (const id of ["q2", "jclose"]) $(id).classList.remove("on");
+  renderResults();
+};
 map.on("click", () => { resEl.style.display = "none"; $("legend").style.display = "none"; });
 
 /* ---------- house numbers ---------- */
@@ -565,6 +659,29 @@ function findNumber(st, num) {
     return { p: [lo[1][0] + (hi[1][0] - lo[1][0]) * r, lo[1][1] + (hi[1][1] - lo[1][1]) * r], num, exact: false };
   }
   return null;
+}
+// Do house numbers rise (1) or fall (-1) along a piece, going from its first point to its last? 0 = can't tell.
+// Uses the street's known numbers within 250 m, placed along the piece's direction.
+function numberTrend(st, seg, p) {
+  const c = seg.c, lat = p[0] * Math.PI / 180;
+  const ux = (c[c.length - 1][1] - c[0][1]) * 111320 * Math.cos(lat), uy = (c[c.length - 1][0] - c[0][0]) * 110540, ul = Math.hypot(ux, uy);
+  if (!ul) return 0;
+  const pts = [];
+  for (const a of st.a) {
+    const n = parseInt(a[2], 10);
+    if (isNaN(n) || metres(p, a) > 250) continue;
+    const x = (a[1] - p[1]) * 111320 * Math.cos(lat), y = (a[0] - p[0]) * 110540;
+    pts.push([(x * ux + y * uy) / ul, n]);
+  }
+  if (pts.length < 3 || new Set(pts.map(q => q[1])).size < 2) return 0;
+  const ts = pts.map(q => q[0]);
+  if (Math.max(...ts) - Math.min(...ts) < 40) return 0;
+  // Pearson correlation between position along the street and house number
+  const mt = ts.reduce((a, b) => a + b) / pts.length, mn = pts.reduce((a, q) => a + q[1], 0) / pts.length;
+  let sxy = 0, sxx = 0, syy = 0;
+  for (const [t, n] of pts) { sxy += (t - mt) * (n - mn); sxx += (t - mt) ** 2; syy += (n - mn) ** 2; }
+  const r = sxy / Math.sqrt(sxx * syy);
+  return r > 0.7 ? 1 : r < -0.7 ? -1 : 0;
 }
 function numberRange(st) {
   const n = st.a.map(a => parseInt(a[2], 10)).filter(x => !isNaN(x));
@@ -663,7 +780,7 @@ function dirButton(d, opts = {}) {
   const b = el(opts.static ? "div" : "button", { className: "dir" + (opts.static ? " static" : "") + (opts.sel ? " sel" : "") + (opts.against ? " against" : "") });
   if (!opts.static) b.type = "button";
   const ic = el("span", { className: "arr" }); ic.innerHTML = arrowSvg(opts.against ? "#d92323" : COLOR[d], d * 45, 34);
-  b.append(ic, el("span", {}, travelText(d), el("small", { textContent: opts.against ? "⛔ נגד כיוון התנועה" : "נסיעה " + DIR[d].adv })));
+  b.append(ic, el("span", {}, travelText(d), el("small", { textContent: (opts.against ? "⛔ נגד כיוון התנועה" : "נסיעה " + DIR[d].adv) + (opts.upDown ? " · מספרים " + opts.upDown : "") })));
   return b;
 }
 function cardHead(title, sub) {
@@ -709,7 +826,7 @@ function snapToPiece(c, p) {
   return { ll: map.layerPointToLatLng(best), b: bearing(c[bi], c[bi + 1]) };
 }
 
-function showSegment(hit, p, preferBearing, given) {
+function showSegment(hit, p, preferBearing, given, junction) {
   const stamp = nowStamp();
   const { st, seg } = hit;
   highlight.clearLayers();
@@ -728,20 +845,39 @@ function showSegment(hit, p, preferBearing, given) {
     sel = diff > 90 ? back : seg.d;
   }
   const against = () => seg.o && sel === back;
+  const trend = st.hw ? 0 : numberTrend(st, seg, p);
+  // "עולים" / "יורדים" for a travel direction, or "" when unknown
+  const upDown = d => !trend ? "" : (d === seg.d) === (trend > 0) ? "עולים" : "יורדים";
   const city = IDX.loc[st.li].n;
   const render = () => {
     carEl.style.transform = `rotate(${(snap.b + (sel === back ? 180 : 0)) % 360}deg)`;
     const sub = (st.hw ? "ליד " : "") + city + " · " + (seg.o ? "חד סטרי" : "דו סטרי");
     const dirs = el("div", { className: "dirs" });
     for (const d of choices) {
-      const b = dirButton(d, { sel: d === sel, against: seg.o && d === back });
+      const b = dirButton(d, { sel: d === sel, against: seg.o && d === back, upDown: upDown(d) });
       b.onclick = () => { sel = d; render(); };
       dirs.append(b);
     }
-    const kids = [cardHead(title(st), sub)];
-    const cross = crossText(cs, sel == null ? null : sel === seg.d);
+    const kids = [cardHead(junction ? "צומת " + st.n + " / " + junction.other.n : title(st), sub)];
+    if (junction) {
+      // Which of the two streets the car was on; the other one becomes "פינת …".
+      const row = el("div", { className: "onst" }, "נסע ב:");
+      for (const x of [st, junction.other]) {
+        const b = el("button", { type: "button", className: x === st ? "sel" : "", textContent: title(x) });
+        if (x !== st) b.onclick = () => showSegment({ st: x, seg: pieceAt(x, p) }, p, null, null, { other: st, more: junction.more });
+        row.append(b);
+      }
+      kids.push(row);
+      if (junction.more) {
+        const m = junction.more, nx = el("button", { type: "button", textContent: `הרחובות נפגשים ב-${m.n} מקומות – הבא ←` });
+        nx.onclick = () => m.go((m.i + 1) % m.n);
+        kids.push(el("div", { className: "onst" }, nx));
+      }
+    }
+    const cross = junction ? "פינת " + title(junction.other) : crossText(cs, sel == null ? null : sel === seg.d);
     const report = el("div", { className: "report" });
     const makeText = () => `${timeText(stamp)}${placePhrase(st, num)}${cross ? ", " + cross : ""}, בכיוון נסיעה ${travelText(sel)}` +
+      (upDown(sel) ? ` (בכיוון מספרי הבתים ה${upDown(sel)})` : "") +
       (against() ? ", בניגוד לכיוון התנועה (רחוב חד סטרי)" : "");
     if (!st.hw) {
       // House number: from the map when known, always editable by hand.
