@@ -1,4 +1,6 @@
 # Publishes the site/ folder to GitHub Pages on every push to main.
+# A trial version on the "preview" branch, if there is one, is published next to it under /preview/.
+# After pushing to preview, run this workflow by hand (gh workflow run pages.yml --ref main).
 name: Deploy to GitHub Pages
 on:
   push:
@@ -19,6 +21,13 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - name: Add the preview branch under /preview/
+        run: |
+          if git ls-remote --exit-code --heads origin preview > /dev/null; then
+            git fetch --depth 1 origin preview
+            mkdir -p site/preview
+            git archive FETCH_HEAD site | tar -x --strip-components=1 -C site/preview
+          fi
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
