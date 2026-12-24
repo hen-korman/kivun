@@ -639,7 +639,7 @@ map.on("click", () => { resEl.style.display = "none"; $("legend").style.display 
 function nearestNumber(st, p) {
   let best = null, bd = 120;
   for (const a of st.a) { const d = metres(p, a); if (d < bd) { bd = d; best = a[2]; } }
-  return best;
+  return best && best.split(/[,;]/)[0].trim();   // "15,15a" -> "15"
 }
 // Position of a house number: the address itself, else between the nearest lower and higher number on the same side.
 function findNumber(st, num) {
