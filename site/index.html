@@ -156,7 +156,7 @@
   .hn { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); white-space: nowrap; pointer-events: none;
     font: 600 11px/1 system-ui, -apple-system, "Segoe UI", Arial, sans-serif; color: var(--muted);
     text-shadow: 0 0 2px var(--bg), 0 0 2px var(--bg), 0 0 3px var(--bg); }
-  .pin { width: 22px; height: 22px; border-radius: 50%; background: #e53935; border: 3px solid #fff; box-shadow: 0 0 0 6px #e5393555, 0 2px 6px #0007; }
+  .car { width: 34px; height: 50px; filter: drop-shadow(0 2px 3px rgba(0,0,0,.55)); transition: transform .2s ease; }
   .base-tiles { filter: saturate(.55) brightness(1.04); }
   /* Dark map: invert the light tiles, rotate hues back so water/parks keep their colors, then dim */
   [data-theme="dark"] .base-tiles { filter: invert(1) hue-rotate(180deg) saturate(.35) brightness(.78) contrast(.92); }
@@ -689,12 +689,36 @@ function placePhrase(st, num) {
   return `${PREFIXED.test(st.n) ? "ב" + st.n : "ברחוב " + st.n}${num ? ` ${num}` : ""}, ${city}`;
 }
 
+// Police car seen from above, nose up; rotated to the travel direction.
+const CAR_SVG = `<svg viewBox="-17 -25 34 50" width="34" height="50" aria-hidden="true">
+  <rect x="-12" y="-22" width="24" height="44" rx="8" fill="#fff" stroke="#16202c" stroke-width="1.6"/>
+  <rect x="-12" y="-8" width="3.5" height="18" fill="#1d4ed8"/><rect x="8.5" y="-8" width="3.5" height="18" fill="#1d4ed8"/>
+  <path d="M-9,-11 Q0,-15 9,-11 L8,-5 L-8,-5 Z" fill="#2b3442"/>
+  <path d="M-8,11 L8,11 L9,16 Q0,18 -9,16 Z" fill="#2b3442"/>
+  <rect x="-8" y="0" width="8" height="5" rx="1.5" fill="#e53935"/><rect x="0" y="0" width="8" height="5" rx="1.5" fill="#1d4ed8"/>
+  <rect x="-9" y="-21" width="5" height="2.5" rx="1" fill="#ffe680"/><rect x="4" y="-21" width="5" height="2.5" rx="1" fill="#ffe680"/>
+</svg>`;
+// The point on a piece of street closest to p, and the street's bearing there.
+function snapToPiece(c, p) {
+  const pp = map.latLngToLayerPoint(p);
+  let best = null, bd = Infinity, bi = 0;
+  for (let i = 0; i < c.length - 1; i++) {
+    const a = map.latLngToLayerPoint(c[i]), b = map.latLngToLayerPoint(c[i + 1]);
+    const q = L.LineUtil.closestPointOnSegment(pp, a, b), d = q.distanceTo(pp);
+    if (d < bd) { bd = d; best = q; bi = i; }
+  }
+  return { ll: map.layerPointToLatLng(best), b: bearing(c[bi], c[bi + 1]) };
+}
+
 function showSegment(hit, p, preferBearing, given) {
   const stamp = nowStamp();
   const { st, seg } = hit;
   highlight.clearLayers();
   L.polyline(seg.c, { color: "#ffd400", weight: 16, opacity: .75, interactive: false }).addTo(highlight);
-  if (given) L.marker(p, { interactive: false, keyboard: false, icon: L.divIcon({ className: "", html: '<div class="pin"></div>', iconSize: [22, 22], iconAnchor: [11, 11] }) }).addTo(highlight);
+  // A police car on the street where the location was picked, facing the chosen direction.
+  const snap = snapToPiece(seg.c, p);
+  const carEl = el("div", { className: "car" }); carEl.innerHTML = CAR_SVG;
+  L.marker(snap.ll, { interactive: false, keyboard: false, zIndexOffset: 1000, icon: L.divIcon({ className: "", html: carEl, iconSize: [34, 50], iconAnchor: [17, 25] }) }).addTo(highlight);
   let num = st.hw ? null : given ? given.num : nearestNumber(st, p);
   const guessed = !given || !given.exact;
   const cs = crossStreets(st, seg, p);
@@ -707,6 +731,7 @@ function showSegment(hit, p, preferBearing, given) {
   const against = () => seg.o && sel === back;
   const city = IDX.loc[st.li].n;
   const render = () => {
+    carEl.style.transform = `rotate(${(snap.b + (sel === back ? 180 : 0)) % 360}deg)`;
     const sub = (st.hw ? "ליד " : "") + city + " · " + (seg.o ? "חד סטרי" : "דו סטרי");
     const dirs = el("div", { className: "dirs" });
     for (const d of choices) {
