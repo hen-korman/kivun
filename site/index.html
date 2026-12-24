@@ -548,7 +548,9 @@ function junctionQuery() {
 function searchJunction(a, b) {
   const A = searchStreets(norm(a)).slice(0, 12), out = [];
   for (const ea of A) {
-    const eb = searchStreets(norm(b)).find(e => e.li === ea.li && e.n !== ea.n);
+    const rec = LOCS.get(ea.li), named = n => rec && rec.streets.find(s => s.n === n);
+    // When the locality is already loaded, only streets that really meet this one.
+    const eb = searchStreets(norm(b)).find(e => e.li === ea.li && e.n !== ea.n && (!rec || meetingPoints(named(ea.n), named(e.n)).length));
     if (eb && !out.some(o => o.a.li === ea.li && o.a.n === ea.n)) out.push({ a: ea, b: eb });
     if (out.length >= 10) break;
   }
